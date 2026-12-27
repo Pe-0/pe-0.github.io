@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Log in · E-Loop</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/css/eloop.css">
+</head>
+<body>
+<div class="auth-wrap">
+  <aside class="auth-aside">
+    <div>
+      <div class="brand" style="padding:0 0 32px">
+        <span class="brand-mark" style="background:#F5EFE3;color:#8A6414">E</span>
+        <span><span class="brand-name" style="color:#F5EFE3">E-Loop</span><br>
+        <span class="brand-sub" style="color:#EFE3C6">Sell · Recycle</span></span>
+      </div>
+      <h1>Give an old device a second life.</h1>
+      <p>List a phone, laptop, tablet, camera or console. Buyers send offers, you pick the one you want, and a trusted partner wipes the data before the handover.</p>
+      <div class="points">
+        <span>Compare the offers you receive side by side</span>
+        <span>Choose a data-wiping partner by price and rating</span>
+        <span>Follow every step of the sale in one place</span>
+      </div>
+    </div>
+    <p class="helper" style="color:#D9C9A3;margin:0">Luxor University · Faculty of Computers and Information · E-Loop</p>
+  </aside>
+
+  <main class="auth-main">
+    <div class="auth-card">
+      <h1 style="margin-bottom:8px">Log in</h1>
+      <p class="helper" style="margin-bottom:24px">Sellers, buyers, data-wiping partners, support team and the admin use the same door.</p>
+      <form id="form" novalidate>
+        <div class="field" id="f-email">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
+          <div class="error" hidden>Enter a valid email address.</div>
+        </div>
+        <div class="field" id="f-password">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Your password" required>
+          <div class="error" hidden>Enter your password.</div>
+        </div>
+        <div class="notice danger" id="error" hidden></div>
+        <button class="btn block" id="submit" type="submit" style="margin-top:8px">Log in</button>
+      </form>
+      <p class="auth-switch">New to E-Loop? <a href="/register.html">Create an account</a></p>
+      <p class="auth-switch helper" style="margin-top:24px">Partner, support team and admin accounts are created by the platform admin.</p>
+    </div>
+  </main>
+</div>
+
+<script src="/js/config.js"></script>
+<script src="/js/api.js"></script>
+<script>
+(function () {
+  const form = document.getElementById('form');
+  const errorBox = document.getElementById('error');
+  const submit = document.getElementById('submit');
+
+  function fieldError(id, show) {
+    const field = document.getElementById(id);
+    field.classList.toggle('invalid', show);
+    field.querySelector('.error').hidden = !show;
+  }
+
+  form.addEventListener('submit', async function (event) {
+    event.preventDefault();
+    const email = document.getElementById('email').value.trim();
+    const password = document.getElementById('password').value;
+    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    fieldError('f-email', !emailOk);
+    fieldError('f-password', !password);
+    if (!emailOk || !password) return;
+
+    errorBox.hidden = true;
+    submit.disabled = true;
+    submit.textContent = 'Logging in…';
+    try {
+      await Auth.signIn(email, password);
+      const profile = await Auth.profile();
+      if (!profile) throw new Error('This account has no profile yet. Ask the admin to finish setting it up.');
+      if (profile.status === 'suspended') throw new Error('This account is suspended. Contact support.');
+      const next = new URLSearchParams(window.location.search).get('next');
+      window.location.href = next && next.startsWith('/') ? next : (HOME[profile.role] || '/');
+    } catch (e) {
+      errorBox.textContent = /invalid/i.test(e.message) ? 'Invalid credentials. Check the email and the password.' : e.message;
+      errorBox.hidden = false;
+      submit.disabled = false;
+      submit.textContent = 'Log in';
+    }
+  });
+})();
+</script>
+</body>
+</html>
