@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Browse devices · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Browse devices</h1>
+    <div class="sub">Every device that is available now. Send an initial offer, then inspect before a final offer.</div></div>
+  <div class="card" style="margin-bottom:16px">
+    <div class="form-grid">
+      <div class="field" style="margin:0"><label for="q">Search</label>
+        <input id="q" type="search" placeholder="Brand, model or city"></div>
+      <div class="field" style="margin:0"><label for="type">Device type</label><select id="type"><option value="">Any type</option></select></div>
+    </div>
+    <div class="chips" id="conditions" style="margin-top:16px"></div>
+  </div>
+  <div id="grid" class="grid three"></div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['buyer']);
+  if (!profile) return;
+  await mountShell(profile, 'browse');
+
+  let devices = [], photos = [], ratings = [], filterType = '', filterCondition = '', query = '';
+
+  const lookups = await DB.select('lookup_values', { columns: 'kind,value', filters: { enabled: true } });
+  document.getElementById('type').innerHTML = '<option value="">Any type</option>' +
+    lookups.filter(l => l.kind === 'device_type').map(l => '<option>' + escapeHtml(l.value) + '</option>').join('');
+  document.getElementById('conditions').innerHTML = lookups.filter(l => l.kind === 'condition')
+    .map(l => '<button type="button" class="chip" data-condition="' + escapeHtml(l.value) + '">' + escapeHtml(l.value) + '</button>').join('');
+
+  [devices, photos, ratings] = await Promise.all([
+    DB.select('device_requests', { columns: 'id,seller_id,device_type,brand,model,condition,city,created_at,views', filters: { status: 'Active' }, order: 'created_at.desc' }),
+    DB.select('device_photos', { columns: 'request_id,storage_path,position', order: 'position.asc' }),
+    DB.select('user_ratings', { columns: 'ratee_id,rating,rating_count' }),
+  ]);
+
+  function photoFor(id) {
+    const p = photos.find(x => x.request_id === id);
+    return p ? p.storage_path : '';
+  }
+  function ratingFor(uid) {
+    const r = ratings.find(x => x.ratee_id === uid);
+    return r ? Number(r.rating).toFixed(1) : '';
+  }
+
+  function render() {
+    const list = devices.filter(d => {
+      const hay = [d.brand, d.model, d.city, d.device_type].join(' ').toLowerCase();
+      return (!query || hay.includes(query)) && (!filterType || d.device_type === filterType) && (!filterCondition || d.condition === filterCondition);
+    });
+    const grid = document.getElementById('grid');
+    if (!list.length) {
+      grid.innerHTML = '<div class="card" style="grid-column:1/-1"><div class="empty"><strong>Nothing matches</strong>' +
+        '<p>Try another type or condition. New devices appear here the moment a seller publishes one.</p></div></div>';
+      return;
+    }
+    grid.innerHTML = list.map(d => {
+      const img = photoFor(d.id);
+      const r = ratingFor(d.seller_id);
+      return '<a class="card" style="text-decoration:none;color:inherit;padding:0;overflow:hidden" href="/buyer/device.html?id=' + d.id + '">' +
+        '<div style="aspect-ratio:4/3;background:var(--border);display:grid;place-items:center;overflow:hidden">' +
+        (img ? '<img src="' + escapeHtml(img) + '" alt="" style="width:100%;height:100%;object-fit:cover">' : '<span class="helper">No photo</span>') + '</div>' +
+        '<div style="padding:16px"><strong>' + escapeHtml([d.brand, d.model].filter(Boolean).join(' ') || d.device_type) + '</strong>' +
+        '<div class="helper">' + escapeHtml(d.device_type) + ' · ' + escapeHtml(d.condition) + '</div>' +
+        '<div class="row" style="margin-top:8px;justify-content:space-between"><span class="helper">' + escapeHtml(d.city || '') + '</span>' +
+        (r ? '<span class="helper">Seller ' + r + ' / 5</span>' : '') + '</div></div></a>';
+    }).join('');
+  }
+
+  document.getElementById('q').addEventListener('input', e => { query = e.target.value.trim().toLowerCase(); render(); });
+  document.getElementById('type').addEventListener('change', e => { filterType = e.target.value; render(); });
+  document.getElementById('conditions').addEventListener('click', e => {
+    const chip = e.target.closest('[data-condition]');
+    if (!chip) return;
+    const on = chip.classList.contains('selected');
+    document.querySelectorAll('#conditions .chip').forEach(c => c.classList.remove('selected'));
+    filterCondition = on ? '' : chip.dataset.condition;
+    if (!on) chip.classList.add('selected');
+    render();
+  });
+  render();
+})();
+</script></body></html>
