@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/css/eloop.css">
+<script src="/js/config.js"></script><script src="/js/api.js"></script></head>
+<body><div class="empty" style="padding-top:96px"><strong>Loading E-Loop…</strong><span class="helper">Checking your session</span></div>
+<script>
+(async function () {
+  if (!Session.get()) { window.location.replace('/login.html'); return; }
+  try {
+    const profile = await requireUser();
+    if (profile) window.location.replace(HOME[profile.role] || '/login.html');
+  } catch (e) { Session.clear(); window.location.replace('/login.html'); }
+})();
+</script></body></html>
