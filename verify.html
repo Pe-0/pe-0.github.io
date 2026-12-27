@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Confirm your email · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="auth-wrap">
+  <aside class="auth-aside"><div>
+    <div class="brand" style="padding:0 0 32px"><span class="brand-mark" style="background:#F5EFE3;color:#8A6414">E</span>
+      <span><span class="brand-name" style="color:#F5EFE3">E-Loop</span><br><span class="brand-sub" style="color:#EFE3C6">Sell · Recycle</span></span></div>
+    <h1>One more step.</h1>
+    <p>We sent a six-digit code to your email address. Enter it here to finish creating your account.</p>
+  </div>
+  <p class="helper" style="color:#D9C9A3;margin:0">Luxor University · Faculty of Computers and Information · E-Loop</p></aside>
+  <main class="auth-main"><div class="auth-card">
+    <h1 style="margin-bottom:8px">Confirm your email</h1>
+    <p class="helper" style="margin-bottom:24px">The code is six digits. It expires in an hour.</p>
+    <form id="form" novalidate>
+      <div class="field" id="f-code"><label for="code">Code from the email</label>
+        <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="8" required>
+        <div class="error" hidden>Enter the six-digit code.</div></div>
+      <div class="notice danger" id="error" hidden></div>
+      <button class="btn block" type="submit" id="submit">Confirm and continue</button>
+    </form>
+    <p class="auth-switch"><a href="#" id="resend">Send the code again</a></p>
+  </div></main>
+</div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(function () {
+  const pending = JSON.parse(sessionStorage.getItem('eloop.pending') || 'null');
+  if (!pending) { window.location.href = '/register.html'; return; }
+  const errorBox = document.getElementById('error');
+
+  document.getElementById('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const code = document.getElementById('code').value.trim();
+    const ok = /^\d{6}$/.test(code);
+    document.getElementById('f-code').classList.toggle('invalid', !ok);
+    document.getElementById('f-code').querySelector('.error').hidden = ok;
+    if (!ok) return;
+    errorBox.hidden = true;
+    try {
+      const res = await fetch((window.ELOOP_CONFIG.url || '') + '/auth/v1/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'apikey': window.ELOOP_CONFIG.anonKey },
+        body: JSON.stringify({ type: 'signup', email: pending.email, token: code }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.msg || body.error_description || 'That code was not accepted.');
+      if (body.access_token) Session.set(body);
+      else await Auth.signIn(pending.email, pending.password);
+      sessionStorage.removeItem('eloop.pending');
+      const profile = await Auth.profile();
+      window.location.href = HOME[profile ? profile.role : pending.role] || '/';
+    } catch (err) {
+      errorBox.textContent = err.message;
+      errorBox.hidden = false;
+    }
+  });
+
+  document.getElementById('resend').addEventListener('click', async e => {
+    e.preventDefault();
+    await fetch((window.ELOOP_CONFIG.url || '') + '/auth/v1/resend', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'apikey': window.ELOOP_CONFIG.anonKey },
+      body: JSON.stringify({ type: 'signup', email: pending.email }),
+    });
+    toast('A new code is on its way.', 'ok');
+  });
+})();
+</script></body></html>
