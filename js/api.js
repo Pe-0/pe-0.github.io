@@ -68,7 +68,8 @@ const Auth = {
     const s = Session.get();
     if (!s) return null;
     if (s.profile) return s.profile;
-    const rows = await DB.select('profiles', { columns: 'id,role,full_name,email,phone,city,status' });
+    const uid = this.userId();
+    const rows = await DB.select('profiles', { columns: 'id,role,full_name,email,phone,city,status', filters: { id: uid } });
     const p = rows && rows[0] ? rows[0] : null;
     if (p) { s.profile = p; Session.set(s); }
     return p;
