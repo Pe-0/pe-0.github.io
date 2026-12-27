@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Add a device · E-Loop</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/css/eloop.css">
+</head>
+<body>
+<div class="shell">
+  <div id="shell"></div>
+  <main class="main">
+    <div class="page-head">
+      <h1 id="title">Add a device</h1>
+      <div class="sub" id="subtitle">Fill in what your device contains, then add its photos.</div>
+    </div>
+
+    <div class="grid side">
+      <div>
+        <!-- step 1: details -->
+        <section class="card" id="step1">
+          <div class="card-head"><h2>Fill in what your device contains</h2><span class="helper">Step 1 of 2</span></div>
+          <form id="details-form" novalidate>
+            <div class="form-grid">
+              <div class="field" id="f-type">
+                <label for="device_type">Device type</label>
+                <select id="device_type" required></select>
+                <div class="error" hidden>Choose the device type.</div>
+              </div>
+              <div class="field" id="f-brand">
+                <label for="brand">Brand</label>
+                <input id="brand" type="text" placeholder="Dell" required>
+                <div class="error" hidden>Enter the brand.</div>
+              </div>
+              <div class="field" id="f-model">
+                <label for="model">Device name</label>
+                <input id="model" type="text" placeholder="Pro 14 Essential Laptop" required>
+                <div class="error" hidden>Enter the device name or model.</div>
+              </div>
+              <div class="field">
+                <label for="specs">Processor and memory</label>
+                <input id="specs" type="text" placeholder="Series 3 Intel Core 3 100U · 8 GB">
+              </div>
+              <div class="field">
+                <label for="age">Age</label>
+                <input id="age" type="text" placeholder="2 years">
+              </div>
+              <div class="field" id="f-city">
+                <label for="city">City</label>
+                <input id="city" type="text" placeholder="Luxor" required>
+                <div class="error" hidden>Enter the city the device is in.</div>
+              </div>
+            </div>
+
+            <div class="field" id="f-condition">
+              <label>Condition</label>
+              <div class="chips" id="conditions"></div>
+              <div class="condition-legend" id="condition-legend"></div>
+              <div class="error" hidden>Pick the condition that matches the device.</div>
+            </div>
+
+            <div class="field">
+              <label for="problems">Existing problems</label>
+              <textarea id="problems" placeholder="Scratches on the lid, battery holds about 4 hours, the charger is included."></textarea>
+              <div class="hint">Buyers see this before they make an offer, so be specific.</div>
+            </div>
+
+            <div class="form-foot">
+              <button class="btn secondary" type="button" id="save-draft">Save as draft</button>
+              <button class="btn" type="submit">Continue to photos</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- step 2: photos -->
+        <section class="card hidden" id="step2">
+          <div class="card-head"><h2>Photos</h2><span class="helper" id="photo-count">0 of 10 added</span></div>
+          <div class="dropzone" id="dropzone">
+            <strong>Drop photos here, or click to choose</strong>
+            JPG or PNG, up to 10 MB each, 10 photos maximum.
+            <input type="file" id="file" accept="image/jpeg,image/png" multiple hidden>
+          </div>
+          <div class="photo-slots" id="slots"></div>
+          <p class="helper" style="margin-top:16px">What to photograph: the front, the back, the screen turned on, and one side. Good light, no filters.</p>
+          <div class="form-foot">
+            <button class="btn secondary" type="button" id="back">Back</button>
+            <div class="row">
+              <button class="btn secondary" type="button" id="skip-wipe">Continue without wiping</button>
+              <button class="btn" type="button" id="to-wipe">Continue to wiping</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- step 3: wiping choice -->
+        <section class="card hidden" id="step3">
+          <div class="card-head"><h2>Secure data wiping</h2><span class="helper">Optional</span></div>
+          <p>Before the handover, a specialised partner can erase the data on the device. Choose one now, or skip it and arrange it later from the request page.</p>
+          <div class="notice">The wipe is optional and does not block the sale. The partner confirms in the system when the data is erased.</div>
+          <div class="form-foot">
+            <button class="btn secondary" type="button" id="back2">Back</button>
+            <div class="row">
+              <button class="btn secondary" type="button" id="publish-no-wipe">Publish without wiping</button>
+              <button class="btn" type="button" id="choose-partner">Choose a partner</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <h2 style="font-size:16px;margin-bottom:8px">Why these details matter</h2>
+          <p class="helper" style="margin:0">Buyers send an initial offer from what they see here, and they inspect the device before a final offer. A wrong condition is the most common reason a deal falls through (risk R1).</p>
+        </div>
+        <div class="notice">You can save the device as a draft and finish it later. A draft is never shown to buyers.</div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="/js/config.js"></script>
+<script src="/js/api.js"></script>
+<script>
+(function () {
+  let profile, conditions = [], photos = [], requestId = null;
+
+  const CONDITION_HELP = {
+    'New': 'Never used, still in new condition.',
+    'Like new': 'Used only a little, looks almost new with no noticeable marks or damage.',
+    'Good': 'Works well, with a few small marks or signs of use.',
+    'Fair': 'Works, but has clear marks or minor damage.',
+    'Poor': 'Has major damage or performance problems.',
+    'Not working': 'Does not turn on or work properly.',
+  };
+
+  function show(step) {
+    ['step1', 'step2', 'step3'].forEach((id, i) => {
+      document.getElementById(id).classList.toggle('hidden', i !== step - 1);
+    });
+    document.getElementById('title').textContent = step === 1 ? 'Add a device' : step === 2 ? 'Add the photos' : 'Secure data wiping';
+    document.getElementById('subtitle').textContent = step === 1
+      ? 'Fill in what your device contains, then add its photos.'
+      : step === 2 ? 'Clear photos help buyers make a fair offer.' : 'Choose whether to wipe the data before the handover.';
+    window.scrollTo(0, 0);
+  }
+
+  function renderSlots() {
+    document.getElementById('photo-count').textContent = photos.length + ' of 10 added';
+    document.getElementById('slots').innerHTML = photos.map((p, i) =>
+      '<div class="photo-slot"><div class="frame"><img src="' + p.url + '" alt=""></div>' +
+      '<div>' + (p.label || ('Photo ' + (i + 1))) + '</div>' +
+      '<button class="btn ghost small" type="button" data-remove="' + i + '">Remove</button></div>').join('');
+  }
+
+  // Shrink each photo in the browser before it is stored, so a phone photo does
+  // not become a 10 MB upload (NFR2 asks for 10 photos in under a minute).
+  function shrink(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const max = 1000;
+          const scale = Math.min(1, max / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.82));
+        };
+        img.onerror = reject;
+        img.src = reader.result;
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function addFiles(fileList) {
+    const room = 10 - photos.length;
+    const files = Array.from(fileList).slice(0, room);
+    for (const file of files) {
+      if (!/^image\/(jpeg|png)$/.test(file.type)) { toast(file.name + ' is not a JPG or PNG.', 'error'); continue; }
+      if (file.size > 10 * 1024 * 1024) { toast(file.name + ' is larger than 10 MB.', 'error'); continue; }
+      try {
+        const url = await shrink(file);
+        const labels = ['Front', 'Back', 'Screen', 'Side'];
+        photos.push({ url, label: labels[photos.length] || '' });
+        renderSlots();
+      } catch (e) { toast('Could not read ' + file.name, 'error'); }
+    }
+    if (fileList.length > room) toast('Only 10 photos are accepted.', 'error');
+  }
+
+  function readDetails() {
+    const value = id => document.getElementById(id).value.trim();
+    const condition = document.querySelector('#conditions .chip.selected');
+    const details = {
+      device_type: document.getElementById('device_type').value,
+      brand: value('brand'), model: value('model'), specs: value('specs'),
+      age: value('age'), city: value('city'),
+      condition: condition ? condition.dataset.value : '',
+      problems: value('problems'),
+    };
+    const checks = [
+      ['f-type', !!details.device_type],
+      ['f-brand', details.brand.length > 0],
+      ['f-model', details.model.length > 0],
+      ['f-city', details.city.length > 0],
+      ['f-condition', !!details.condition],
+    ];
+    checks.forEach(([id, ok]) => {
+      document.getElementById(id).classList.toggle('invalid', !ok);
+      document.getElementById(id).querySelector('.error').hidden = ok;
+    });
+    return checks.every(([, ok]) => ok) ? details : null;
+  }
+
+  async function saveDetails(status) {
+    const details = readDetails();
+    if (!details) return null;
+    if (requestId) {
+      await DB.update('device_requests', { id: requestId }, details);
+      return requestId;
+    }
+    const rows = await DB.insert('device_requests', Object.assign({ seller_id: profile.id, status }, details));
+    requestId = rows[0].id;
+    return requestId;
+  }
+
+  async function savePhotos() {
+    for (let i = 0; i < photos.length; i++) {
+      await DB.insert('device_photos', {
+        request_id: requestId, position: i, label: photos[i].label,
+        storage_path: photos[i].url, mime: 'image/jpeg', byte_size: photos[i].url.length,
+      });
+    }
+  }
+
+  async function publish(withWipe) {
+    await DB.update('device_requests', { id: requestId }, { status: 'Active' });
+    if (withWipe) {
+      window.location.href = '/seller/partners.html?id=' + requestId;
+    } else {
+      toast('Your device is live. Buyers can send offers now.', 'ok');
+      window.location.href = '/seller/request.html?id=' + requestId;
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', async function () {
+    profile = await requireUser(['seller']);
+    if (!profile) return;
+    await mountShell(profile, 'add');
+
+    // device types and conditions come from the admin-controlled lookup table (NFR13)
+    const lookups = await DB.select('lookup_values', { columns: 'kind,value', filters: { enabled: true } });
+    const types = lookups.filter(l => l.kind === 'device_type').map(l => l.value);
+    conditions = lookups.filter(l => l.kind === 'condition').map(l => l.value);
+    document.getElementById('device_type').innerHTML = types.map(t => '<option value="' + escapeHtml(t) + '">' + escapeHtml(t) + '</option>').join('');
+    document.getElementById('conditions').innerHTML = conditions.map(c =>
+      '<button type="button" class="chip" data-value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>').join('');
+    document.getElementById('condition-legend').innerHTML = conditions.slice(0, 6).map(c =>
+      '<div><b>' + escapeHtml(c) + '</b> ' + escapeHtml(CONDITION_HELP[c] || '') + '</div>').join('');
+
+    document.getElementById('conditions').addEventListener('click', e => {
+      const chip = e.target.closest('.chip');
+      if (!chip) return;
+      document.querySelectorAll('#conditions .chip').forEach(c => c.classList.remove('selected'));
+      chip.classList.add('selected');
+    });
+
+    document.getElementById('details-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        const id = await saveDetails('Draft');
+        if (id) { renderSlots(); show(2); }
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    document.getElementById('save-draft').addEventListener('click', async () => {
+      try {
+        const id = await saveDetails('Draft');
+        if (id) { toast('Saved as a draft. Buyers cannot see it yet.', 'ok'); window.location.href = '/seller/requests.html'; }
+      } catch (err) { toast(err.message, 'error'); }
+    });
+
+    document.getElementById('dropzone').addEventListener('click', () => document.getElementById('file').click());
+    document.getElementById('file').addEventListener('change', e => addFiles(e.target.files));
+    document.getElementById('slots').addEventListener('click', e => {
+      const btn = e.target.closest('[data-remove]');
+      if (!btn) return;
+      photos.splice(Number(btn.dataset.remove), 1);
+      renderSlots();
+    });
+    ['dragover', 'drop'].forEach(evt => document.getElementById('dropzone').addEventListener(evt, e => {
+      e.preventDefault();
+      if (evt === 'drop') addFiles(e.dataTransfer.files);
+    }));
+
+    document.getElementById('back').addEventListener('click', () => show(1));
+    document.getElementById('back2').addEventListener('click', () => show(2));
+    document.getElementById('skip-wipe').addEventListener('click', async () => {
+      try { await savePhotos(); await publish(false); } catch (err) { toast(err.message, 'error'); }
+    });
+    document.getElementById('to-wipe').addEventListener('click', async () => {
+      try { await savePhotos(); show(3); } catch (err) { toast(err.message, 'error'); }
+    });
+    document.getElementById('publish-no-wipe').addEventListener('click', async () => {
+      try { await publish(false); } catch (err) { toast(err.message, 'error'); }
+    });
+    document.getElementById('choose-partner').addEventListener('click', async () => {
+      try { await publish(true); } catch (err) { toast(err.message, 'error'); }
+    });
+  });
+})();
+</script>
+</body>
+</html>
