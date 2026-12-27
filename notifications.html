@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Notifications · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Notifications</h1><div class="sub">Offers, decisions, wiping updates and messages.</div>
+    <div class="actions"><button class="btn secondary" id="read-all">Mark all as read</button></div></div>
+  <div class="card flush"><div id="list"><div class="empty">Loading…</div></div></div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser();
+  if (!profile) return;
+  await mountShell(profile, 'notifications');
+  const rows = await DB.select('notifications', { columns: 'id,title,body,link,read_at,created_at', filters: { user_id: profile.id }, order: 'created_at.desc', limit: 100 });
+  const list = document.getElementById('list');
+  if (!rows.length) { list.innerHTML = '<div class="empty"><strong>Nothing new</strong><p>You are told here when an offer arrives, a decision is made or a wipe is confirmed.</p></div>'; return; }
+  list.innerHTML = '<table class="data"><tbody>' + rows.map(n =>
+    '<tr><td><div class="row" style="gap:8px"><span class="badge ' + (n.read_at ? '' : 'dot pending') + '">' + (n.read_at ? 'Read' : 'New') + '</span>' +
+    '<strong>' + escapeHtml(n.title) + '</strong></div><div class="helper">' + escapeHtml(n.body || '') + '</div></td>' +
+    '<td class="helper" style="white-space:nowrap">' + timeAgo(n.created_at) + '</td>' +
+    '<td class="right">' + (n.link ? '<a class="btn secondary small" href="' + escapeHtml(n.link) + '">Open</a>' : '') + '</td></tr>').join('') + '</tbody></table>';
+  document.getElementById('read-all').addEventListener('click', async () => {
+    await DB.update('notifications', { user_id: profile.id, read_at: null }, { read_at: new Date().toISOString() });
+    toast('All notifications marked as read.', 'ok');
+    setTimeout(() => location.reload(), 500);
+  });
+})();
+</script></body></html>
