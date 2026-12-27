@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>My offers · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>My offers</h1><div class="sub">Every offer you have sent, and what the seller did with it.</div></div>
+  <div class="card flush"><div id="list"><div class="empty">Loading your offers…</div></div></div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['buyer']);
+  if (!profile) return;
+  await mountShell(profile, 'offers');
+
+  const offers = await DB.select('offers', { columns: '*', filters: { buyer_id: profile.id }, order: 'created_at.desc' });
+  const list = document.getElementById('list');
+  if (!offers.length) {
+    list.innerHTML = '<div class="empty"><strong>No offers yet</strong><p>Browse the devices and send your first offer.</p>' +
+      '<a class="btn" href="/buyer/browse.html">Browse devices</a></div>';
+    return;
+  }
+  const ids = [...new Set(offers.map(o => o.request_id))];
+  const devices = await DB.select('device_requests', { columns: 'id,brand,model,device_type,condition,status,inspection_at,inspection_fee_egp', filters: { id: ids } });
+  const byId = Object.fromEntries(devices.map(d => [d.id, d]));
+
+  list.innerHTML = '<table class="data"><thead><tr><th>Device</th><th>Kind</th><th class="num">Amount</th><th>Status</th><th>When</th><th></th></tr></thead><tbody>' +
+    offers.map(o => {
+      const d = byId[o.request_id] || {};
+      const name = [d.brand, d.model].filter(Boolean).join(' ') || d.device_type || 'Device';
+      const action = o.status === 'Selected' && o.kind === 'initial'
+        ? '<a class="btn small" href="/buyer/final-offer.html?id=' + o.request_id + '">Send final offer</a>'
+        : '<a class="btn secondary small" href="/buyer/device.html?id=' + o.request_id + '">View device</a>';
+      return '<tr><td data-label="Device"><strong>' + escapeHtml(name) + '</strong><div class="helper">' + escapeHtml(d.condition || '') + '</div></td>' +
+        '<td data-label="Kind">' + (o.kind === 'final' ? 'Final' : 'Initial') + '</td>' +
+        '<td class="num" data-label="Amount">' + money(o.amount_egp) + '</td>' +
+        '<td data-label="Status">' + badge(o.status) + '</td>' +
+        '<td data-label="When" class="helper">' + timeAgo(o.created_at) + '</td>' +
+        '<td class="right">' + action + '</td></tr>';
+    }).join('') + '</tbody></table>';
+})();
+</script></body></html>
