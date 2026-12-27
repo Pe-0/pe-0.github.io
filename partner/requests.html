@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Wiping requests · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Wiping requests</h1><div class="sub">Requests sent to you by sellers. Confirm in the system when the data is erased.</div></div>
+  <div class="grid four" id="summary" style="margin-bottom:16px"></div>
+  <div class="card flush"><div id="list"><div class="empty">Loading requests…</div></div></div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['partner']);
+  if (!profile) return;
+  await mountShell(profile, 'requests');
+
+  let rows = await DB.select('wiping_requests', { columns: '*', filters: { partner_id: profile.id }, order: 'created_at.desc' });
+  const deviceIds = [...new Set(rows.map(r => r.request_id))];
+  const devices = deviceIds.length ? await DB.select('device_requests', { columns: 'id,device_type,brand,model,condition,city,seller_id', filters: { id: deviceIds } }) : [];
+  const byId = Object.fromEntries(devices.map(d => [d.id, d]));
+
+  const count = s => rows.filter(r => s.includes(r.status)).length;
+  document.getElementById('summary').innerHTML = [
+    ['Waiting', count(['Pending'])], ['Accepted', count(['Accepted'])],
+    ['In progress', count(['In progress'])], ['Confirmed', count(['Confirmed'])],
+  ].map(([k, n]) => '<div class="stat"><div class="n">' + n + '</div><div class="k">' + k + '</div></div>').join('');
+
+  function actions(r) {
+    const chat = '<a class="btn secondary small" href="/chat.html?kind=seller_partner&request=' + r.request_id + '">Chat</a>';
+    if (r.status === 'Pending') return '<button class="btn small" data-act="Accepted" data-id="' + r.id + '">Accept</button> ' +
+      '<button class="btn secondary small" data-act="Rejected" data-id="' + r.id + '">Reject</button> ' + chat;
+    if (r.status === 'Accepted') return '<button class="btn small" data-act="In progress" data-id="' + r.id + '">Start the wipe</button> ' + chat;
+    if (r.status === 'In progress') return '<button class="btn small" data-act="Confirmed" data-id="' + r.id + '">Confirm erasure</button> ' + chat;
+    return chat;
+  }
+
+  const list = document.getElementById('list');
+  if (!rows.length) {
+    list.innerHTML = '<div class="empty"><strong>No requests yet</strong><p>Sellers choose you from the partner list. Requests appear here and you are notified.</p></div>';
+    return;
+  }
+  list.innerHTML = '<table class="data"><thead><tr><th>Device</th><th>Condition</th><th>City</th><th>Preferred date</th><th>Status</th><th></th></tr></thead><tbody>' +
+    rows.map(r => {
+      const d = byId[r.request_id] || {};
+      return '<tr><td data-label="Device"><strong>' + escapeHtml([d.brand, d.model].filter(Boolean).join(' ') || d.device_type || 'Device') + '</strong>' +
+        '<div class="helper">' + escapeHtml(d.device_type || '') + '</div></td>' +
+        '<td data-label="Condition">' + escapeHtml(d.condition || '') + '</td>' +
+        '<td data-label="City">' + escapeHtml(d.city || '') + '</td>' +
+        '<td data-label="Preferred date">' + (r.preferred_date ? when(r.preferred_date) : '—') + '</td>' +
+        '<td data-label="Status">' + badge(r.status) + '</td>' +
+        '<td class="right">' + actions(r) + '</td></tr>';
+    }).join('') + '</tbody></table>';
+
+  list.addEventListener('click', async e => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const row = rows.find(r => r.id === btn.dataset.id);
+    try {
+      await DB.update('wiping_requests', { id: row.id }, { status: btn.dataset.act });
+      const d = byId[row.request_id];
+      await DB.insert('notifications', { user_id: d.seller_id, kind: 'wipe_status', title: 'Wiping request ' + btn.dataset.act.toLowerCase(),
+        body: 'Your data-wiping request is now ' + btn.dataset.act + '.', link: '/seller/request.html?id=' + row.request_id });
+      toast('Request marked ' + btn.dataset.act + '.', 'ok');
+      rows = await DB.select('wiping_requests', { columns: '*', filters: { partner_id: profile.id }, order: 'created_at.desc' });
+      location.reload();
+    } catch (err) { toast(err.message, 'error'); }
+  });
+})();
+</script></body></html>
