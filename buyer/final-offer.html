@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Submit final offer · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Submit a final offer</h1>
+    <div class="sub">Only the buyer of the selected offer sends a final offer, after the inspection.</div></div>
+  <div class="grid side">
+    <div class="card"><form id="form" novalidate>
+      <div class="field"><label>Device</label><input id="device" type="text" readonly></div>
+      <div class="field" id="f-amount"><label for="amount">Final price (EGP)</label>
+        <input id="amount" type="number" min="1" step="100" required>
+        <div class="error" hidden>Enter the price you agreed after the inspection.</div></div>
+      <div class="field" id="f-explanation"><label for="explanation">Explanation</label>
+        <textarea id="explanation" placeholder="The screen has a scratch the photos did not show, so I am offering less than the initial offer." required></textarea>
+        <div class="hint">The seller sees this next to the price, so explain what you found during the inspection.</div>
+        <div class="error" hidden>Explain the price based on the device's real condition.</div></div>
+      <div class="form-grid">
+        <div class="field"><label for="fee">Agreed inspection fee (EGP)</label><input id="fee" type="number" min="0" step="50" placeholder="300"></div>
+        <div class="field"><label for="when">Inspection date and time</label><input id="when" type="datetime-local"></div>
+      </div>
+      <div class="field"><label for="rep">Who inspected the device</label><input id="rep" type="text" placeholder="My representative, Ahmed"></div>
+      <div class="notice">The seller can accept or reject. If they reject after the inspection, they pay you the agreed fee outside the platform.</div>
+      <div class="form-foot"><a class="btn secondary" href="/buyer/offers.html">Back</a>
+        <button class="btn" type="submit" id="send">Send final offer</button></div>
+    </form></div>
+    <div class="stack"><div class="card"><h2 style="font-size:16px;margin-bottom:8px">Before you send it</h2>
+      <p class="helper" style="margin:0">Agree the inspection fee and the visit time with the seller in the chat. Both are saved with the request, and the seller sees them with your offer.</p></div>
+      <div class="card" id="chat-card"></div></div>
+  </div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['buyer']);
+  if (!profile) return;
+  await mountShell(profile, 'offers');
+  const id = new URLSearchParams(location.search).get('id');
+  if (!id) { window.location.href = '/buyer/offers.html'; return; }
+
+  const req = await DB.selectOne('device_requests', { columns: '*', filters: { id } });
+  const mine = await DB.select('offers', { columns: '*', filters: { request_id: id, buyer_id: profile.id } });
+  const selected = mine.find(o => o.kind === 'initial' && o.status === 'Selected');
+  const name = [req.brand, req.model].filter(Boolean).join(' ') || req.device_type;
+  document.getElementById('device').value = name + ' · ' + req.condition;
+  document.getElementById('chat-card').innerHTML = '<h2 style="font-size:16px;margin-bottom:8px">Chat with the seller</h2>' +
+    '<p class="helper" style="margin:0 0 12px">Agree the visit and the fee there before you send the offer.</p>' +
+    '<a class="btn secondary small" href="/chat.html?kind=buyer_seller&request=' + id + '&offer=' + (selected ? selected.id : '') + '">Open the chat</a>';
+
+  if (!selected) {
+    document.getElementById('form').innerHTML = '<div class="empty"><strong>No selected offer</strong>' +
+      '<p>Only the buyer whose offer the seller selected can send a final offer.</p><a class="btn secondary" href="/buyer/offers.html">Back to my offers</a></div>';
+    return;
+  }
+  if (mine.some(o => o.kind === 'final')) {
+    document.getElementById('form').innerHTML = '<div class="empty"><strong>Final offer already sent</strong>' +
+      '<p>The seller has it now. You are told as soon as they accept or reject.</p><a class="btn secondary" href="/buyer/offers.html">Back to my offers</a></div>';
+    return;
+  }
+
+  document.getElementById('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const amount = Number(document.getElementById('amount').value);
+    const explanation = document.getElementById('explanation').value.trim();
+    document.getElementById('f-amount').classList.toggle('invalid', !(amount > 0));
+    document.getElementById('f-amount').querySelector('.error').hidden = amount > 0;
+    document.getElementById('f-explanation').classList.toggle('invalid', !explanation);
+    document.getElementById('f-explanation').querySelector('.error').hidden = !!explanation;
+    if (!(amount > 0) || !explanation) return;
+
+    const fee = document.getElementById('fee').value;
+    const whenValue = document.getElementById('when').value;
+    await DB.update('device_requests', { id }, {
+      status: 'Final offer pending',
+      inspection_fee_egp: fee ? Number(fee) : null,
+      inspection_at: whenValue || null,
+      inspection_rep: document.getElementById('rep').value.trim() || null,
+    });
+    await DB.insert('offers', { request_id: id, buyer_id: profile.id, kind: 'final', amount_egp: amount,
+      explanation, status: 'Pending' });
+    await DB.insert('notifications', { user_id: req.seller_id, kind: 'final_offer', title: 'A final offer arrived',
+      body: profile.full_name + ' sent a final offer of ' + money(amount) + ' for ' + name + '.', link: '/seller/request.html?id=' + id });
+    toast('Final offer sent. The seller decides next.', 'ok');
+    setTimeout(() => window.location.href = '/buyer/offers.html', 700);
+  });
+})();
+</script></body></html>
