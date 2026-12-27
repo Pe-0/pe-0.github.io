@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Dashboard · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Dashboard</h1><div class="sub">Registered users, listings, offers and completed transactions.</div></div>
+  <div class="grid four" id="stats"></div>
+  <div class="grid two" style="margin-top:16px">
+    <div class="card"><div class="card-head"><h2>Latest listings</h2><a class="helper" href="/admin/users.html">Users</a></div><div id="listings"></div></div>
+    <div class="card"><div class="card-head"><h2>Latest offers</h2><span class="helper">All devices</span></div><div id="offers"></div></div>
+  </div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['admin']);
+  if (!profile) return;
+  await mountShell(profile, 'dashboard');
+
+  const [people, devices, offers, txs] = await Promise.all([
+    DB.select('public_profiles', { columns: 'id,role,status,created_at' }),
+    DB.select('device_requests', { columns: 'id,device_type,brand,model,status,created_at,city' }),
+    DB.select('offers', { columns: 'id,request_id,amount_egp,kind,status,created_at' }),
+    DB.select('transactions', { columns: 'id,kind,amount_egp,status' }),
+  ]);
+  const byRole = r => people.filter(p => p.role === r).length;
+  document.getElementById('stats').innerHTML = [
+    ['Sellers', byRole('seller')], ['Buyers', byRole('buyer')],
+    ['Listings', devices.length], ['Offers', offers.length],
+    ['Partners', byRole('partner')], ['Support team', byRole('support')],
+    ['Completed sales', txs.filter(t => t.kind === 'sale').length],
+    ['Suspended accounts', people.filter(p => p.status === 'suspended').length],
+  ].map(([k, n]) => '<div class="stat"><div class="n">' + n + '</div><div class="k">' + k + '</div></div>').join('');
+
+  const recent = [...devices].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 6);
+  document.getElementById('listings').innerHTML = recent.length ? '<table class="data"><tbody>' +
+    recent.map(d => '<tr><td><strong>' + escapeHtml([d.brand, d.model].filter(Boolean).join(' ') || d.device_type) + '</strong>' +
+      '<div class="helper">' + escapeHtml(d.city || '') + ' · ' + timeAgo(d.created_at) + '</div></td>' +
+      '<td class="right">' + badge(d.status) + '</td></tr>').join('') + '</tbody></table>' : '<p class="helper">No listings yet.</p>';
+
+  const recentOffers = [...offers].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 6);
+  document.getElementById('offers').innerHTML = recentOffers.length ? '<table class="data"><tbody>' +
+    recentOffers.map(o => '<tr><td>' + (o.kind === 'final' ? 'Final offer' : 'Initial offer') + '<div class="helper">' + timeAgo(o.created_at) + '</div></td>' +
+      '<td class="num">' + money(o.amount_egp) + '</td><td class="right">' + badge(o.status) + '</td></tr>').join('') + '</tbody></table>'
+    : '<p class="helper">No offers yet.</p>';
+})();
+</script></body></html>
