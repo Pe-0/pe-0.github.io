@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Review ratings · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Review ratings</h1><div class="sub">Every rating and review, so repeated negative feedback can be acted on.</div></div>
+  <div class="card flush"><div id="list"><div class="empty">Loading…</div></div></div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['admin']);
+  if (!profile) return;
+  await mountShell(profile, 'ratings');
+  const ratings = await DB.select('ratings', { columns: 'id,rater_id,ratee_id,stars,comment,context,created_at', order: 'created_at.desc' });
+  const list = document.getElementById('list');
+  if (!ratings.length) { list.innerHTML = '<div class="empty"><strong>No ratings yet</strong><p>Users rate each other after a completed sale or a confirmed wipe.</p></div>'; return; }
+  const ids = [...new Set([...ratings.map(r => r.rater_id), ...ratings.map(r => r.ratee_id)])];
+  const people = await DB.select('public_profiles', { columns: 'id,full_name', filters: { id: ids } });
+  const names = Object.fromEntries(people.map(p => [p.id, p.full_name]));
+  list.innerHTML = '<table class="data"><thead><tr><th>About</th><th>From</th><th>Stars</th><th>Review</th><th>Context</th><th>When</th></tr></thead><tbody>' +
+    ratings.map(r => '<tr><td data-label="About"><strong>' + escapeHtml(names[r.ratee_id] || '') + '</strong></td>' +
+      '<td data-label="From">' + escapeHtml(names[r.rater_id] || '') + '</td>' +
+      '<td data-label="Stars">' + '★'.repeat(r.stars) + '<span class="helper">' + '☆'.repeat(5 - r.stars) + '</span></td>' +
+      '<td data-label="Review">' + escapeHtml(r.comment || '') + '</td>' +
+      '<td data-label="Context">' + escapeHtml(r.context) + '</td>' +
+      '<td data-label="When" class="helper">' + timeAgo(r.created_at) + '</td></tr>').join('') + '</tbody></table>';
+})();
+</script></body></html>
