@@ -6,6 +6,11 @@
 <body><div class="empty" style="padding-top:96px"><strong>Loading E-Loop…</strong><span class="helper">Checking your session</span></div>
 <script>
 (async function () {
+  // A confirmation link arrives here with the session in the fragment.
+  if (/access_token=|code=/.test(location.hash + location.search)) {
+    window.location.replace('/verify.html' + location.search + location.hash);
+    return;
+  }
   if (!Session.get()) { window.location.replace('/login.html'); return; }
   try {
     const profile = await requireUser();
