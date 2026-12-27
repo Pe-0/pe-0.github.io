@@ -254,6 +254,9 @@ function shell(profile, active, options) {
         '<span></span><span></span><span></span></button>' +
       '<span class="mobile-brand">E-Loop</span>' +
       '<a class="mobile-alerts" href="/notifications.html" aria-label="Notifications">' +
+        '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">' +
+          '<path d="M18 8a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7" /><path d="M10.3 20a2 2 0 0 0 3.4 0" />' +
+        '</svg>' +
         '<span class="count" id="mobile-notif" hidden>0</span></a>' +
     '</header>' +
     '<div class="nav-backdrop" id="nav-backdrop" hidden></div>' +
