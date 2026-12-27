@@ -39,7 +39,11 @@
     // row exists (the read policy is membership based), so the id is made here
     // and the row is not read back from the insert.
     const conv = Object.assign({ id: newId(), kind, status: 'Open' }, filters);
-    await DB.insert('conversations', conv);
+    // Insert without reading the row back: until the member row exists the row
+    // is not selectable, and RETURNING would fail the read policy.
+    await request('/rest/v1/conversations', {
+      method: 'POST', headers: headers({ 'Prefer': 'return=minimal' }), body: JSON.stringify(conv),
+    });
     await DB.insert('conversation_members', { conversation_id: conv.id, user_id: profile.id });
     return conv;
   }
