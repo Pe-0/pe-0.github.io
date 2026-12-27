@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Staff and partners · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Staff and partners</h1>
+    <div class="sub">Data-wiping partner and support team accounts are created here, never by public sign-up.</div>
+    <div class="actions"><button class="btn" id="add">Add an account</button></div></div>
+  <div class="card flush"><div id="list"><div class="empty">Loading…</div></div></div>
+</main></div>
+
+<dialog class="modal" id="dialog"><form method="dialog">
+  <div class="modal-head"><h2>Add an account</h2></div>
+  <div class="modal-body">
+    <div class="field"><label for="role">Account type</label><select id="role"><option value="partner">Data-wiping partner</option><option value="support">Support team</option></select></div>
+    <div class="field"><label for="name">Full name</label><input id="name" type="text" placeholder="Suez Green Eraser"></div>
+    <div class="field"><label for="email">Email</label><input id="email" type="email" placeholder="partner@example.com"></div>
+    <div class="field"><label for="password">Temporary password</label><input id="password" type="text" placeholder="At least 8 characters"></div>
+    <div class="field"><label for="city">City</label><input id="city" type="text" placeholder="Suez"></div>
+    <div class="field" id="distance-field"><label for="distance">Distance from the seller (km)</label><input id="distance" type="number" min="0" step="0.1" placeholder="12"></div>
+    <div class="notice danger" id="error" hidden></div>
+  </div>
+  <div class="modal-foot"><button class="btn secondary" value="no">Cancel</button>
+    <button class="btn" value="yes" id="create">Create the account</button></div>
+</form></dialog>
+
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['admin']);
+  if (!profile) return;
+  await mountShell(profile, 'accounts');
+
+  let people = [];
+  async function load() {
+    people = await DB.select('public_profiles', { columns: 'id,role,full_name,city,status,created_at', filters: { role: ['partner', 'support'] }, order: 'created_at.desc' });
+    const list = document.getElementById('list');
+    if (!people.length) { list.innerHTML = '<div class="empty"><strong>No partner or support accounts yet</strong><p>Add the first one with the button above.</p></div>'; return; }
+    list.innerHTML = '<table class="data"><thead><tr><th>Name</th><th>Type</th><th>City</th><th>Standing</th><th>Added</th><th></th></tr></thead><tbody>' +
+      people.map(p => '<tr><td data-label="Name"><strong>' + escapeHtml(p.full_name) + '</strong></td>' +
+        '<td data-label="Type">' + (p.role === 'partner' ? 'Data-wiping partner' : 'Support team') + '</td>' +
+        '<td data-label="City">' + escapeHtml(p.city || '—') + '</td>' +
+        '<td data-label="Standing">' + badge(p.status === 'suspended' ? 'Suspended' : 'Active') + '</td>' +
+        '<td data-label="Added" class="helper">' + timeAgo(p.created_at) + '</td>' +
+        '<td class="right"><button class="btn secondary small" data-remove="' + p.id + '">Remove</button></td></tr>').join('') + '</tbody></table>';
+  }
+
+  const dialog = document.getElementById('dialog');
+  document.getElementById('add').addEventListener('click', () => { document.getElementById('error').hidden = true; dialog.showModal(); });
+  document.getElementById('role').addEventListener('change', e => {
+    document.getElementById('distance-field').style.display = e.target.value === 'partner' ? '' : 'none';
+  });
+
+  document.getElementById('create').addEventListener('click', async e => {
+    e.preventDefault();
+    const err = document.getElementById('error');
+    const body = {
+      p_email: document.getElementById('email').value.trim(),
+      p_password: document.getElementById('password').value,
+      p_role: document.getElementById('role').value,
+      p_full_name: document.getElementById('name').value.trim(),
+      p_city: document.getElementById('city').value.trim() || null,
+      p_distance: document.getElementById('distance').value ? Number(document.getElementById('distance').value) : null,
+    };
+    if (!body.p_email || body.p_password.length < 8 || !body.p_full_name) {
+      err.textContent = 'A name, an email and a password of at least 8 characters are needed.';
+      err.hidden = false; return;
+    }
+    try {
+      const res = await fetch((window.ELOOP_CONFIG.url || '') + '/rest/v1/rpc/admin_create_account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'apikey': window.ELOOP_CONFIG.anonKey, 'Authorization': 'Bearer ' + Session.token() },
+        body: JSON.stringify(body),
+      });
+      const text = await res.text();
+      if (!res.ok) throw new Error((JSON.parse(text || '{}').message) || 'The account could not be created.');
+      toast('Account created. Give the person their temporary password.', 'ok');
+      dialog.close();
+      await load();
+    } catch (e2) { err.textContent = e2.message; err.hidden = false; }
+  });
+
+  document.getElementById('list').addEventListener('click', async e => {
+    const btn = e.target.closest('[data-remove]');
+    if (!btn) return;
+    if (!confirm('Remove this account? The person loses access immediately.')) return;
+    try {
+      await DB.update('profiles', { id: btn.dataset.remove }, { status: 'suspended' });
+      toast('Account removed from service.', 'ok');
+      await load();
+    } catch (e2) { toast(e2.message, 'error'); }
+  });
+
+  await load();
+})();
+</script></body></html>
