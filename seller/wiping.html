@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Data wiping · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Data wiping</h1><div class="sub">Every wiping request you have sent, and where each one stands.</div></div>
+  <div class="card flush"><div id="list"><div class="empty">Loading…</div></div></div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['seller']);
+  if (!profile) return;
+  await mountShell(profile, 'wiping');
+  const devices = await DB.select('device_requests', { columns: 'id,brand,model,device_type', filters: { seller_id: profile.id } });
+  const list = document.getElementById('list');
+  if (!devices.length) { list.innerHTML = '<div class="empty"><strong>No devices yet</strong><a class="btn" href="/seller/add-device.html">Add a device</a></div>'; return; }
+  const ids = devices.map(d => d.id);
+  const wipes = await DB.select('wiping_requests', { columns: '*', filters: { request_id: ids }, order: 'created_at.desc' });
+  if (!wipes.length) { list.innerHTML = '<div class="empty"><strong>No wiping requests</strong><p>Data wiping is optional but recommended before a handover.</p>' +
+    '<a class="btn" href="/seller/requests.html">Choose a device</a></div>'; return; }
+  const partners = await DB.select('partner_overview', { columns: 'id,business_name,full_name' });
+  const byId = Object.fromEntries(devices.map(d => [d.id, d]));
+  const pName = id => { const p = partners.find(x => x.id === id); return p ? (p.business_name || p.full_name) : 'Partner'; };
+  list.innerHTML = '<table class="data"><thead><tr><th>Device</th><th>Partner</th><th class="num">Price</th><th>Status</th><th>Requested</th><th></th></tr></thead><tbody>' +
+    wipes.map(w => { const d = byId[w.request_id] || {};
+      return '<tr><td data-label="Device"><strong>' + escapeHtml([d.brand, d.model].filter(Boolean).join(' ') || d.device_type) + '</strong></td>' +
+        '<td data-label="Partner">' + escapeHtml(pName(w.partner_id)) + '</td>' +
+        '<td class="num" data-label="Price">' + money(w.price_egp) + '</td>' +
+        '<td data-label="Status">' + badge(w.status) + '</td>' +
+        '<td data-label="Requested" class="helper">' + timeAgo(w.created_at) + '</td>' +
+        '<td class="right"><a class="btn secondary small" href="/chat.html?kind=seller_partner&request=' + w.request_id + '">Chat</a></td></tr>'; }).join('') + '</tbody></table>';
+})();
+</script></body></html>
