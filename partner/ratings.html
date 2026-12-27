@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Ratings and reviews · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Ratings and reviews</h1><div class="sub">What sellers say about your wiping service.</div></div>
+  <div class="card" id="summary" style="margin-bottom:16px"></div>
+  <div class="card flush"><div id="list"><div class="empty">Loading…</div></div></div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['partner']);
+  if (!profile) return;
+  await mountShell(profile, 'ratings');
+  const [ratings, overview] = await Promise.all([
+    DB.select('ratings', { columns: 'rater_id,stars,comment,created_at,context', filters: { ratee_id: profile.id }, order: 'created_at.desc' }),
+    DB.selectOne('partner_overview', { columns: 'rating,rating_count,business_name,distance_km', filters: { id: profile.id } }),
+  ]);
+  document.getElementById('summary').innerHTML = '<div class="spread"><div>' +
+    '<div class="stat" style="border:0;padding:0"><div class="n">' + (overview && overview.rating ? Number(overview.rating).toFixed(1) : '—') + '</div>' +
+    '<div class="k">average from ' + (overview ? overview.rating_count : 0) + ' reviews</div></div></div>' +
+    '<div class="helper">' + escapeHtml(overview ? (overview.business_name || '') : '') + '</div></div>';
+  const list = document.getElementById('list');
+  if (!ratings.length) { list.innerHTML = '<div class="empty"><strong>No reviews yet</strong><p>After a confirmed wipe the seller can rate you.</p></div>'; return; }
+  const people = await DB.select('public_profiles', { columns: 'id,full_name', filters: { id: [...new Set(ratings.map(r => r.rater_id))] } });
+  const names = Object.fromEntries(people.map(p => [p.id, p.full_name]));
+  list.innerHTML = '<table class="data"><thead><tr><th>From</th><th>Stars</th><th>Review</th><th>When</th></tr></thead><tbody>' +
+    ratings.map(r => '<tr><td data-label="From">' + escapeHtml(names[r.rater_id] || 'A seller') + '</td>' +
+      '<td data-label="Stars">' + '★'.repeat(r.stars) + '<span class="helper">' + '☆'.repeat(5 - r.stars) + '</span></td>' +
+      '<td data-label="Review">' + escapeHtml(r.comment || '') + '</td>' +
+      '<td data-label="When" class="helper">' + timeAgo(r.created_at) + '</td></tr>').join('') + '</tbody></table>';
+})();
+</script></body></html>
