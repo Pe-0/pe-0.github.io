@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Device details · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><a class="helper" href="/buyer/browse.html">← Back to browse</a>
+    <h1 id="name" style="margin-top:8px">Device</h1><div class="sub" id="sub"></div></div>
+  <div class="grid side">
+    <div class="stack">
+      <div class="card">
+        <div class="gallery"><div class="gallery-main" id="main-photo"><span class="helper">No photo</span></div>
+          <div class="gallery-thumbs" id="thumbs"></div></div>
+        <h2 style="margin-top:16px;font-size:17px" id="name2"></h2>
+        <p class="helper" id="specs"></p>
+      </div>
+      <div class="card"><h2 style="font-size:16px;margin-bottom:8px">What the seller says</h2>
+        <p id="problems" class="helper" style="margin:0"></p></div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <h2 style="font-size:17px;color:var(--success);margin-bottom:12px" id="availability">Seller is free to offer</h2>
+        <div id="facts"></div>
+        <div id="seller-rating" class="spread" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--rule)"></div>
+        <div class="field" style="margin-top:16px"><label for="amount">Set offer amount (EGP)</label>
+          <input id="amount" type="number" min="1" step="100" placeholder="41500"></div>
+        <button class="btn block" id="make-offer">Make an offer</button>
+        <button class="btn secondary block" id="save" style="margin-top:8px">Save for later</button>
+        <div id="my-offer" style="margin-top:12px"></div>
+      </div>
+      <div class="notice" id="rules">Payments and the handover are arranged between you and the seller outside E-Loop. The inspection fee is agreed in the chat.</div>
+    </div>
+  </div>
+</main></div>
+
+<dialog class="modal" id="offer-dialog"><form method="dialog">
+  <div class="modal-head"><h2>Make an initial offer</h2></div>
+  <div class="modal-body">
+    <p class="helper">The seller compares your offer with the others. If they select it, you arrange an inspection and then send a final offer.</p>
+    <div class="field"><label for="dialog-amount">Your price (EGP)</label><input id="dialog-amount" type="number" min="1" step="100"></div>
+    <div class="field"><label for="dialog-message">Message to the seller</label><textarea id="dialog-message" placeholder="I can collect it this week."></textarea></div>
+    <div class="notice danger" id="offer-error" hidden></div>
+  </div>
+  <div class="modal-foot"><button class="btn secondary" value="no">Cancel</button>
+    <button class="btn" value="yes" id="offer-send">Send the offer</button></div>
+</form></dialog>
+
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['buyer']);
+  if (!profile) return;
+  await mountShell(profile, 'browse');
+  const id = new URLSearchParams(location.search).get('id');
+  if (!id) { window.location.href = '/buyer/browse.html'; return; }
+
+  const req = await DB.selectOne('device_requests', { columns: '*', filters: { id } });
+  if (!req) { window.location.href = '/buyer/browse.html'; return; }
+  const [photos, seller, rating, mine] = await Promise.all([
+    DB.select('device_photos', { columns: 'storage_path,label,position', filters: { request_id: id }, order: 'position.asc' }),
+    DB.selectOne('public_profiles', { columns: 'full_name,city', filters: { id: req.seller_id } }),
+    DB.selectOne('user_ratings', { columns: 'rating,rating_count', filters: { ratee_id: req.seller_id } }),
+    DB.select('offers', { columns: '*', filters: { request_id: id, buyer_id: profile.id } }),
+  ]);
+
+  const name = [req.brand, req.model].filter(Boolean).join(' ') || req.device_type;
+  document.getElementById('name').textContent = name;
+  document.getElementById('name2').textContent = name;
+  document.getElementById('sub').textContent = [req.device_type, req.condition, req.city].filter(Boolean).join(' · ');
+  document.getElementById('specs').textContent = [req.specs, req.age ? req.age + ' old' : ''].filter(Boolean).join(' · ');
+  document.getElementById('problems').textContent = req.problems || 'The seller did not add notes about this device.';
+
+  if (photos.length) {
+    document.getElementById('main-photo').innerHTML = '<img src="' + escapeHtml(photos[0].storage_path) + '" alt="">';
+    document.getElementById('thumbs').innerHTML = photos.map((p, i) =>
+      '<button type="button" data-photo="' + escapeHtml(p.storage_path) + '" class="' + (i === 0 ? 'active' : '') + '">' +
+      '<img src="' + escapeHtml(p.storage_path) + '" alt="' + escapeHtml(p.label || '') + '"></button>').join('');
+    document.getElementById('thumbs').addEventListener('click', e => {
+      const btn = e.target.closest('[data-photo]');
+      if (!btn) return;
+      document.querySelectorAll('#thumbs button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('main-photo').innerHTML = '<img src="' + btn.dataset.photo + '" alt="">';
+    });
+  }
+
+  document.getElementById('facts').innerHTML = [['Condition', req.condition], ['Age', req.age], ['City', req.city],
+    ['Views', req.views || 0], ['Listed', timeAgo(req.created_at)]]
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => '<div class="spread" style="padding:5px 0"><span class="helper">' + k + '</span><span>' + escapeHtml(String(v)) + '</span></div>').join('');
+  document.getElementById('seller-rating').innerHTML = '<span>' + escapeHtml(seller ? seller.full_name : 'Seller') + '</span>' +
+    (rating ? '<span class="helper">' + Number(rating.rating).toFixed(1) + ' / 5 (' + rating.rating_count + ')</span>' : '<span class="helper">No ratings yet</span>');
+
+  const available = req.status === 'Active';
+  document.getElementById('availability').textContent = available ? 'Seller is free to offer' : 'This device is no longer open for offers';
+  if (!available) {
+    document.getElementById('make-offer').disabled = true;
+    document.getElementById('make-offer').classList.add('disabled');
+  }
+
+  const existing = mine.find(o => o.kind === 'initial');
+  if (existing) {
+    document.getElementById('my-offer').innerHTML = '<div class="notice">You offered ' + money(existing.amount_egp) + '. Status: ' + escapeHtml(existing.status) + '.</div>';
+    document.getElementById('make-offer').disabled = true;
+    document.getElementById('make-offer').classList.add('disabled');
+  }
+
+  const dialog = document.getElementById('offer-dialog');
+  document.getElementById('make-offer').addEventListener('click', () => {
+    const amount = document.getElementById('amount').value;
+    document.getElementById('dialog-amount').value = amount;
+    document.getElementById('offer-error').hidden = true;
+    dialog.showModal();
+  });
+  document.getElementById('save').addEventListener('click', () => toast('Saved. You can find the device again from Browse.', 'ok'));
+
+  document.getElementById('offer-send').addEventListener('click', async e => {
+    e.preventDefault();
+    const amount = Number(document.getElementById('dialog-amount').value);
+    const err = document.getElementById('offer-error');
+    if (!amount || amount <= 0) { err.textContent = 'The price must be a positive number.'; err.hidden = false; return; }
+    if (req.status !== 'Active') { err.textContent = 'This device is no longer available, so the offer was refused.'; err.hidden = false; return; }
+    try {
+      await DB.insert('offers', {
+        request_id: id, buyer_id: profile.id, kind: 'initial', amount_egp: amount,
+        message: document.getElementById('dialog-message').value.trim(), status: 'Pending',
+      });
+      await DB.insert('notifications', { user_id: req.seller_id, kind: 'new_offer', title: 'New offer on your device',
+        body: profile.full_name + ' offered ' + money(amount) + ' for ' + name + '.', link: '/seller/request.html?id=' + id });
+      toast('Offer sent. The seller sees it now.', 'ok');
+      dialog.close();
+      setTimeout(() => location.reload(), 600);
+    } catch (e2) {
+      err.textContent = /duplicate|unique/i.test(e2.message) ? 'You already have an offer on this device.' : e2.message;
+      err.hidden = false;
+    }
+  });
+})();
+</script></body></html>
