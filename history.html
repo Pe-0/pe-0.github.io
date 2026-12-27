@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Transaction history · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Transaction history</h1><div class="sub">Completed sales, inspection fees and wiping services.</div></div>
+  <div class="card flush"><div id="list"><div class="empty">Loading…</div></div></div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['seller', 'buyer']);
+  if (!profile) return;
+  await mountShell(profile, 'history');
+  const rows = await DB.select('transactions', { columns: 'id,request_id,kind,amount_egp,status,created_at,seller_id,buyer_id' });
+  const mine = rows.filter(r => r.seller_id === profile.id || r.buyer_id === profile.id);
+  const list = document.getElementById('list');
+  if (!mine.length) { list.innerHTML = '<div class="empty"><strong>No transactions yet</strong><p>A sale or an inspection fee appears here once it is recorded.</p></div>'; return; }
+  const ids = [...new Set(mine.map(r => r.request_id).filter(Boolean))];
+  const devices = ids.length ? await DB.select('device_requests', { columns: 'id,brand,model,device_type', filters: { id: ids } }) : [];
+  const byId = Object.fromEntries(devices.map(d => [d.id, d]));
+  list.innerHTML = '<table class="data"><thead><tr><th>Device</th><th>Kind</th><th>Role</th><th class="num">Amount</th><th>Status</th><th>When</th></tr></thead><tbody>' +
+    mine.map(t => {
+      const d = byId[t.request_id] || {};
+      const kind = t.kind === 'sale' ? 'Sale' : t.kind === 'inspection_fee' ? 'Inspection fee' : 'Wiping service';
+      return '<tr><td data-label="Device">' + escapeHtml([d.brand, d.model].filter(Boolean).join(' ') || d.device_type || '—') + '</td>' +
+        '<td data-label="Kind">' + kind + '</td>' +
+        '<td data-label="Role">' + (t.seller_id === profile.id ? 'Seller' : 'Buyer') + '</td>' +
+        '<td class="num" data-label="Amount">' + money(t.amount_egp) + '</td>' +
+        '<td data-label="Status">' + badge(t.status) + '</td>' +
+        '<td data-label="When" class="helper">' + timeAgo(t.created_at) + '</td></tr>';
+    }).join('') + '</tbody></table>';
+})();
+</script></body></html>
