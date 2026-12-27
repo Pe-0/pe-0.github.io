@@ -6,20 +6,20 @@
     <div class="brand" style="padding:0 0 32px"><span class="brand-mark" style="background:#F5EFE3;color:#8A6414">E</span>
       <span><span class="brand-name" style="color:#F5EFE3">E-Loop</span><br><span class="brand-sub" style="color:#EFE3C6">Sell · Recycle</span></span></div>
     <h1>One more step.</h1>
-    <p>We sent a six-digit code to your email address. Enter it here to finish creating your account.</p>
+    <p>Open the confirmation link we just emailed you and your account is ready. If your email carries a six-digit code instead of a link, you can type it here.</p>
   </div>
   <p class="helper" style="color:#D9C9A3;margin:0">Luxor University · Faculty of Computers and Information · E-Loop</p></aside>
   <main class="auth-main"><div class="auth-card">
     <h1 style="margin-bottom:8px">Confirm your email</h1>
-    <p class="helper" style="margin-bottom:24px">The code is six digits. It expires in an hour.</p>
+    <p class="helper" style="margin-bottom:24px">Open the link in the email we just sent you. If your email has a six-digit code instead of a link, enter it below. The link and the code both expire in an hour.</p>
     <form id="form" novalidate>
-      <div class="field" id="f-code"><label for="code">Code from the email</label>
+      <div class="field" id="f-code"><label for="code">Code from the email, if yours has one</label>
         <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="8" required>
         <div class="error" hidden>Enter the six-digit code.</div></div>
       <div class="notice danger" id="error" hidden></div>
-      <button class="btn block" type="submit" id="submit">Confirm and continue</button>
+      <button class="btn block" type="submit" id="submit">Confirm with the code</button>
     </form>
-    <p class="auth-switch"><a href="#" id="resend">Send the code again</a></p>
+    <p class="auth-switch"><a href="#" id="resend">Send the email again</a></p>
   </div></main>
 </div>
 <script src="/js/config.js"></script><script src="/js/api.js"></script>
@@ -106,7 +106,7 @@
       headers: { 'Content-Type': 'application/json', 'apikey': window.ELOOP_CONFIG.anonKey },
       body: JSON.stringify({ type: 'signup', email: pending.email }),
     });
-    toast('A new code is on its way.', 'ok');
+    toast('The email is on its way.', 'ok');
   });
   }
 })();
