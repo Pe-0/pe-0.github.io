@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Support chats · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Support chats</h1><div class="sub">Every message a seller or a buyer sent to the support team.</div></div>
+  <div class="card flush"><div id="list"><div class="empty">Loading…</div></div></div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['support']);
+  if (!profile) return;
+  await mountShell(profile, 'inbox');
+  const convs = await DB.select('conversations', { columns: 'id,status,created_at', filters: { kind: 'support' }, order: 'created_at.desc' });
+  const list = document.getElementById('list');
+  if (!convs.length) { list.innerHTML = '<div class="empty"><strong>Nothing waiting</strong><p>Messages from sellers and buyers appear here.</p></div>'; return; }
+  const ids = convs.map(c => c.id);
+  const [members, messages] = await Promise.all([
+    DB.select('conversation_members', { columns: 'conversation_id,user_id', filters: { conversation_id: ids } }),
+    DB.select('chat_messages', { columns: 'conversation_id,body,created_at,sender_id', filters: { conversation_id: ids }, order: 'created_at.desc' }),
+  ]);
+  const people = await DB.select('public_profiles', { columns: 'id,full_name,role', filters: { id: [...new Set(members.map(m => m.user_id))] } });
+  const names = Object.fromEntries(people.map(p => [p.id, p.full_name]));
+  list.innerHTML = '<table class="data"><thead><tr><th>From</th><th>Last message</th><th>Status</th><th></th></tr></thead><tbody>' +
+    convs.map(c => {
+      const last = messages.find(m => m.conversation_id === c.id);
+      const who = members.filter(m => m.conversation_id === c.id).map(m => names[m.user_id]).filter(Boolean)[0] || 'User';
+      return '<tr><td data-label="From">' + escapeHtml(who) + '</td>' +
+        '<td data-label="Last message" class="helper">' + escapeHtml(last ? last.body.slice(0, 70) : 'No messages') + '</td>' +
+        '<td data-label="Status">' + badge(c.status) + '</td>' +
+        '<td class="right"><a class="btn secondary small" href="/chat.html?kind=support&conversation=' + c.id + '">Open</a></td></tr>';
+    }).join('') + '</tbody></table>';
+})();
+</script></body></html>
