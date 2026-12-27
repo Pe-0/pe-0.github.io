@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>My devices · E-Loop</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/css/eloop.css">
+</head>
+<body>
+<div class="shell">
+  <div id="shell"></div>
+  <main class="main">
+    <div class="page-head">
+      <h1>My devices</h1>
+      <div class="sub">Every device you have listed, and where each one stands.</div>
+      <div class="actions"><a class="btn" href="/seller/add-device.html">Add a device</a></div>
+    </div>
+    <div id="summary" class="grid four" style="margin-bottom:24px"></div>
+    <div class="card flush" id="list-card">
+      <div id="list"><div class="empty"><strong>Loading your devices…</strong></div></div>
+    </div>
+  </main>
+</div>
+<script src="/js/config.js"></script>
+<script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['seller']);
+  if (!profile) return;
+  await mountShell(profile, 'requests');
+
+  let devices = [];
+  try {
+    devices = await DB.select('device_requests', {
+      columns: 'id,device_type,brand,model,condition,status,created_at,views',
+      filters: { seller_id: profile.id },
+      order: 'created_at.desc',
+    });
+  } catch (e) { toast(e.message, 'error'); }
+
+  const count = s => devices.filter(d => s.includes(d.status)).length;
+  document.getElementById('summary').innerHTML = [
+    ['Active listings', count(['Active', 'Offer selected', 'Inspection', 'Final offer pending'])],
+    ['Sold', count(['Sold'])],
+    ['Drafts', count(['Draft'])],
+    ['Cancelled', count(['Cancelled'])],
+  ].map(([k, n]) => '<div class="stat"><div class="n">' + n + '</div><div class="k">' + k + '</div></div>').join('');
+
+  const list = document.getElementById('list');
+  if (!devices.length) {
+    list.innerHTML = '<div class="empty"><strong>No devices yet</strong>' +
+      '<p>Add the first device you want to sell or recycle. You can save it as a draft and finish it later.</p>' +
+      '<a class="btn" href="/seller/add-device.html">Add a device</a></div>';
+    return;
+  }
+
+  list.innerHTML = '<table class="data"><thead><tr>' +
+    '<th>Device</th><th>Condition</th><th>Status</th><th class="num">Views</th><th>Added</th><th></th>' +
+    '</tr></thead><tbody>' + devices.map(d => {
+      const name = [d.brand, d.model].filter(Boolean).join(' ') || d.device_type;
+      return '<tr class="clickable" onclick="location.href=\'/seller/request.html?id=' + d.id + '\'">' +
+        '<td data-label="Device"><div class="device-cell"><div class="thumb">' + escapeHtml(d.device_type.slice(0, 2).toUpperCase()) + '</div>' +
+          '<div><strong>' + escapeHtml(name) + '</strong><div class="helper">' + escapeHtml(d.device_type) + '</div></div></div></td>' +
+        '<td data-label="Condition">' + escapeHtml(d.condition) + '</td>' +
+        '<td data-label="Status">' + badge(d.status) + '</td>' +
+        '<td class="num" data-label="Views">' + (d.views || 0) + '</td>' +
+        '<td data-label="Added" class="helper">' + timeAgo(d.created_at) + '</td>' +
+        '<td class="right"><a class="btn secondary small" href="/seller/request.html?id=' + d.id + '">Open</a></td></tr>';
+    }).join('') + '</tbody></table>';
+})();
+</script>
+</body>
+</html>
