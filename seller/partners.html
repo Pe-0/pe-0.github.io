@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Data-wiping partners · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head">
+    <h1>Data-wiping partners</h1>
+    <div class="sub">Choose the partner that will wipe this device before the handover. Closest first.</div>
+    <div class="actions"><a class="btn secondary" href="/seller/requests.html">Back to my devices</a></div>
+  </div>
+  <div class="card flush"><div id="list"><div class="empty"><strong>Loading partners…</strong></div></div></div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['seller']);
+  if (!profile) return;
+  await mountShell(profile, 'wiping');
+  const id = new URLSearchParams(location.search).get('id');
+
+  const partners = await DB.select('partner_overview', {
+    columns: 'id,full_name,business_name,city,address,distance_km,rating,rating_count,active',
+    filters: { active: true }, order: 'distance_km.asc',
+  });
+  const prices = await DB.select('partner_prices', { columns: 'partner_id,condition,price_egp' });
+  let condition = '';
+  if (id) {
+    const req = await DB.selectOne('device_requests', { columns: 'condition', filters: { id } });
+    condition = req ? req.condition : '';
+  }
+  const priceFor = pid => {
+    const row = prices.find(p => p.partner_id === pid && p.condition === condition);
+    return row ? money(row.price_egp) : 'Ask the partner';
+  };
+
+  const list = document.getElementById('list');
+  if (!partners.length) {
+    list.innerHTML = '<div class="empty"><strong>No partners yet</strong><p>Partners are added by the platform admin. You can still publish the device and arrange the wipe later.</p>' +
+      '<a class="btn" href="/seller/request.html?id=' + escapeHtml(id || '') + '">Back to the request</a></div>';
+    return;
+  }
+  list.innerHTML = '<table class="data"><thead><tr><th>Partner</th><th>Rating</th><th>Distance</th><th>Price for a ' + escapeHtml((condition || 'device').toLowerCase()) + '</th><th></th></tr></thead><tbody>' +
+    partners.map(p => '<tr><td data-label="Partner"><strong>' + escapeHtml(p.business_name || p.full_name) + '</strong>' +
+      '<div class="helper">' + escapeHtml(p.address || p.city || '') + '</div></td>' +
+      '<td data-label="Rating">' + (p.rating ? Number(p.rating).toFixed(1) + ' / 5 <span class="helper">(' + p.rating_count + ')</span>' : '<span class="helper">No ratings yet</span>') + '</td>' +
+      '<td data-label="Distance">' + (p.distance_km ? Number(p.distance_km).toFixed(1) + ' km' : '—') + '</td>' +
+      '<td data-label="Price">' + priceFor(p.id) + '</td>' +
+      '<td class="right"><a class="btn small" href="/seller/wipe.html?id=' + encodeURIComponent(id || '') + '&partner=' + p.id + '">Choose this</a></td></tr>').join('') +
+    '</tbody></table>';
+})();
+</script></body></html>
