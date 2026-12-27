@@ -35,10 +35,21 @@
     if (offerId) filters.offer_id = offerId;
     const found = await DB.select('conversations', { columns: 'id,kind,request_id,offer_id,subject,status', filters });
     if (found && found.length) return found[0];
-    const rows = await DB.insert('conversations', Object.assign({ kind, status: 'Open' }, filters));
-    const conv = rows[0];
+    // A new conversation stays invisible to its own creator until the member
+    // row exists (the read policy is membership based), so the id is made here
+    // and the row is not read back from the insert.
+    const conv = Object.assign({ id: newId(), kind, status: 'Open' }, filters);
+    await DB.insert('conversations', conv);
     await DB.insert('conversation_members', { conversation_id: conv.id, user_id: profile.id });
     return conv;
+  }
+
+  function newId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
   }
 
   // Who else belongs in this conversation?
