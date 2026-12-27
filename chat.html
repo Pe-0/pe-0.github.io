@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Chat · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1 id="title">Chat</h1><div class="sub" id="sub"></div>
+    <div class="actions" id="actions"></div></div>
+  <div class="card flush"><div class="chat">
+    <div class="chat-log" id="log"></div>
+    <form class="chat-form" id="form"><input id="message" type="text" placeholder="Write a message" autocomplete="off">
+      <button class="btn" type="submit">Send</button></form>
+  </div></div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const q = new URLSearchParams(location.search);
+  const kind = q.get('kind') || 'buyer_seller';
+  const directId = q.get('conversation');
+  const requestId = q.get('request');
+  const offerId = q.get('offer');
+  const profile = await requireUser(['seller', 'buyer', 'partner', 'support', 'admin']);
+  if (!profile) return;
+  await mountShell(profile, kind === 'support' ? 'support' : '');
+
+  let conversation = null;
+
+  async function findOrCreate() {
+    if (directId) {
+      const one = await DB.selectOne('conversations', { columns: 'id,kind,request_id,offer_id,subject,status', filters: { id: directId } });
+      if (one) return one;
+    }
+    const filters = { kind };
+    if (requestId) filters.request_id = requestId;
+    if (offerId) filters.offer_id = offerId;
+    const found = await DB.select('conversations', { columns: 'id,kind,request_id,offer_id,subject,status', filters });
+    if (found && found.length) return found[0];
+    const rows = await DB.insert('conversations', Object.assign({ kind, status: 'Open' }, filters));
+    const conv = rows[0];
+    await DB.insert('conversation_members', { conversation_id: conv.id, user_id: profile.id });
+    return conv;
+  }
+
+  // Who else belongs in this conversation?
+  async function addCounterparts(conv) {
+    const members = await DB.select('conversation_members', { columns: 'user_id', filters: { conversation_id: conv.id } });
+    const have = new Set(members.map(m => m.user_id));
+    const add = async uid => { if (uid && !have.has(uid)) { await DB.insert('conversation_members', { conversation_id: conv.id, user_id: uid }); have.add(uid); } };
+
+    if (kind === 'buyer_seller' && requestId) {
+      const req = await DB.selectOne('device_requests', { columns: 'seller_id', filters: { id: requestId } });
+      const offers = await DB.select('offers', { columns: 'buyer_id,status,kind', filters: { request_id: requestId } });
+      const selected = offers.find(o => o.status === 'Selected' || o.status === 'Accepted' || o.kind === 'final');
+      await add(req.seller_id);
+      await add(selected ? selected.buyer_id : null);
+    }
+    if (kind === 'seller_partner' && requestId) {
+      const wipes = await DB.select('wiping_requests', { columns: 'partner_id', filters: { request_id: requestId }, order: 'created_at.desc' });
+      await add(wipes.length ? wipes[0].partner_id : null);
+    }
+    if (kind === 'support') {
+      const staff = await DB.select('public_profiles', { columns: 'id', filters: { role: 'support' } });
+      for (const s of staff) await add(s.id);
+    }
+  }
+
+  async function render() {
+    const messages = await DB.select('chat_messages', { columns: 'id,sender_id,body,created_at', filters: { conversation_id: conversation.id }, order: 'created_at.asc' });
+    const senders = [...new Set(messages.map(m => m.sender_id))];
+    const people = senders.length ? await DB.select('public_profiles', { columns: 'id,full_name,role', filters: { id: senders } }) : [];
+    const names = Object.fromEntries(people.map(p => [p.id, p.full_name]));
+    const log = document.getElementById('log');
+    log.innerHTML = messages.length ? messages.map(m =>
+      '<div class="bubble ' + (m.sender_id === profile.id ? 'mine' : '') + '">' + escapeHtml(m.body) +
+      '<span class="meta">' + escapeHtml(names[m.sender_id] || 'Someone') + ' · ' + when(m.created_at) + '</span></div>').join('')
+      : '<div class="empty"><strong>No messages yet</strong><p>Say hello and agree the details here.</p></div>';
+    log.scrollTop = log.scrollHeight;
+  }
+
+  conversation = await findOrCreate();
+  await addCounterparts(conversation);
+
+  const titles = { buyer_seller: 'Chat with the buyer or seller', seller_partner: 'Chat with the data-wiping partner', support: 'Contact support' };
+  document.getElementById('title').textContent = titles[kind] || 'Chat';
+  document.getElementById('sub').textContent = kind === 'buyer_seller'
+    ? 'Only you and the other party of this request can read this conversation.'
+    : kind === 'seller_partner' ? 'Only you and the partner can read this conversation.' : 'Only you and the support team can read this conversation.';
+
+  if (kind === 'seller_partner' && profile.role === 'partner') {
+    document.getElementById('actions').innerHTML = '<button class="btn" id="confirm-wipe">Confirm the data is erased</button>';
+    document.getElementById('confirm-wipe').addEventListener('click', async () => {
+      const wipes = await DB.select('wiping_requests', { columns: 'id', filters: { request_id: requestId, partner_id: profile.id }, order: 'created_at.desc' });
+      if (!wipes.length) return;
+      await DB.update('wiping_requests', { id: wipes[0].id }, { status: 'Confirmed' });
+      const req = await DB.selectOne('device_requests', { columns: 'seller_id,brand,model,device_type', filters: { id: requestId } });
+      await DB.insert('notifications', { user_id: req.seller_id, kind: 'wipe_confirmed', title: 'Data erased',
+        body: 'The partner confirmed that the data on your ' + req.device_type.toLowerCase() + ' has been erased.', link: '/seller/request.html?id=' + requestId });
+      toast('Confirmed. The seller is notified.', 'ok');
+    });
+  }
+
+  document.getElementById('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const input = document.getElementById('message');
+    const body = input.value.trim();
+    if (!body) return;
+    input.value = '';
+    await DB.insert('chat_messages', { conversation_id: conversation.id, sender_id: profile.id, body });
+    const members = await DB.select('conversation_members', { columns: 'user_id', filters: { conversation_id: conversation.id } });
+    for (const m of members.filter(x => x.user_id !== profile.id)) {
+      await DB.insert('notifications', { user_id: m.user_id, kind: 'message', title: 'New message',
+        body: profile.full_name + ': ' + body.slice(0, 80), link: '/chat.html?kind=' + kind + (requestId ? '&request=' + requestId : '') + (offerId ? '&offer=' + offerId : '') });
+    }
+    await render();
+  });
+
+  await render();
+  setInterval(render, 15000);
+})();
+</script></body></html>
