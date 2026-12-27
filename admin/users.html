@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Manage users · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Manage users</h1><div class="sub">Accounts, their role and their standing. Only the admin sees this page.</div></div>
+  <div class="card" style="margin-bottom:16px"><div class="row">
+    <input id="q" type="search" placeholder="Search by name" style="max-width:280px">
+    <select id="role" style="max-width:200px"><option value="">Every role</option>
+      <option value="seller">Sellers</option><option value="buyer">Buyers</option>
+      <option value="partner">Data-wiping partners</option><option value="support">Support team</option><option value="admin">Admins</option></select>
+  </div></div>
+  <div class="card flush"><div id="list"><div class="empty">Loading…</div></div></div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['admin']);
+  if (!profile) return;
+  await mountShell(profile, 'users');
+  const people = await DB.select('public_profiles', { columns: 'id,role,full_name,city,status,created_at,rating,rating_count', order: 'created_at.desc' });
+  let query = '', role = '';
+
+  function render() {
+    const rows = people.filter(p => (!role || p.role === role) && (!query || (p.full_name || '').toLowerCase().includes(query)));
+    document.getElementById('list').innerHTML = rows.length ? '<table class="data"><thead><tr>' +
+      '<th>Name</th><th>Role</th><th>City</th><th>Rating</th><th>Standing</th><th>Joined</th><th></th></tr></thead><tbody>' +
+      rows.map(p => '<tr><td data-label="Name"><strong>' + escapeHtml(p.full_name) + '</strong></td>' +
+        '<td data-label="Role">' + escapeHtml(p.role) + '</td>' +
+        '<td data-label="City">' + escapeHtml(p.city || '—') + '</td>' +
+        '<td data-label="Rating">' + (p.rating ? Number(p.rating).toFixed(1) + ' / 5' : '—') + '</td>' +
+        '<td data-label="Standing">' + badge(p.status === 'suspended' ? 'Suspended' : 'Active') + '</td>' +
+        '<td data-label="Joined" class="helper">' + timeAgo(p.created_at) + '</td>' +
+        '<td class="right">' + (p.id === profile.id ? '<span class="helper">You</span>' :
+          '<button class="btn secondary small" data-toggle="' + p.id + '" data-status="' + p.status + '">' +
+          (p.status === 'suspended' ? 'Reinstate' : 'Suspend') + '</button>') + '</td></tr>').join('') + '</tbody></table>'
+      : '<div class="empty"><strong>No accounts match</strong></div>';
+  }
+
+  document.getElementById('q').addEventListener('input', e => { query = e.target.value.trim().toLowerCase(); render(); });
+  document.getElementById('role').addEventListener('change', e => { role = e.target.value; render(); });
+  document.getElementById('list').addEventListener('click', async e => {
+    const btn = e.target.closest('[data-toggle]');
+    if (!btn) return;
+    const next = btn.dataset.status === 'suspended' ? 'active' : 'suspended';
+    await DB.update('profiles', { id: btn.dataset.toggle }, { status: next });
+    toast('Account ' + (next === 'suspended' ? 'suspended' : 'reinstated') + '.', 'ok');
+    location.reload();
+  });
+  render();
+})();
+</script></body></html>
