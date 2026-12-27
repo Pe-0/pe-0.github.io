@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Contact support · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Contact support</h1><div class="sub">Report a problem and the support team answers here.</div>
+    <div class="actions"><a class="btn" href="/chat.html?kind=support">Start a new conversation</a></div></div>
+  <div class="card flush"><div id="list"><div class="empty">Loading your conversations…</div></div></div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['seller', 'buyer', 'partner']);
+  if (!profile) return;
+  await mountShell(profile, 'support');
+  const memberships = await DB.select('conversation_members', { columns: 'conversation_id', filters: { user_id: profile.id } });
+  const ids = memberships.map(m => m.conversation_id);
+  const convs = ids.length ? (await DB.select('conversations', { columns: 'id,kind,status,created_at', filters: { id: ids } })).filter(c => c.kind === 'support') : [];
+  const list = document.getElementById('list');
+  if (!convs.length) { list.innerHTML = '<div class="empty"><strong>No support conversations</strong><p>Start one and the team replies in the same chat.</p></div>'; return; }
+  list.innerHTML = '<table class="data"><thead><tr><th>Conversation</th><th>Status</th><th>Started</th><th></th></tr></thead><tbody>' +
+    convs.map(c => '<tr><td data-label="Conversation"><strong>Support chat</strong><div class="helper">#' + c.id.slice(0, 8) + '</div></td>' +
+      '<td data-label="Status">' + badge(c.status) + '</td>' +
+      '<td data-label="Started" class="helper">' + timeAgo(c.created_at) + '</td>' +
+      '<td class="right"><a class="btn secondary small" href="/chat.html?kind=support&conversation=' + c.id + '">Open</a></td></tr>').join('') + '</tbody></table>';
+})();
+</script></body></html>
