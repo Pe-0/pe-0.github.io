@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Pay the inspection fee · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Pay the agreed inspection fee</h1>
+    <div class="sub">The fee is paid to the buyer outside E-Loop. This page only records that you paid it.</div></div>
+  <div class="grid side">
+    <div class="card" id="card"><div class="empty">Loading…</div></div>
+    <div class="stack"><div class="notice">E-Loop does not process payments. Recording the payment keeps both sides' history correct.</div></div>
+  </div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['seller']);
+  if (!profile) return;
+  await mountShell(profile, 'requests');
+  const id = new URLSearchParams(location.search).get('id');
+  const req = await DB.selectOne('device_requests', { columns: '*', filters: { id } });
+  const card = document.getElementById('card');
+  if (!req) { card.innerHTML = '<div class="empty"><strong>Request not found</strong></div>'; return; }
+  const fees = await DB.select('transactions', { columns: 'id,amount_egp,status', filters: { request_id: id, kind: 'inspection_fee' } });
+  const fee = fees[0];
+  card.innerHTML = '<div class="card-head"><h2>' + escapeHtml([req.brand, req.model].filter(Boolean).join(' ') || req.device_type) + '</h2>' +
+    (fee ? badge(fee.status) : '') + '</div>' +
+    '<div class="spread" style="padding:8px 0;border-bottom:1px solid var(--rule)"><span class="helper">Agreed fee</span><strong>' + money(req.inspection_fee_egp || (fee && fee.amount_egp)) + '</strong></div>' +
+    '<div class="spread" style="padding:8px 0"><span class="helper">Paid to</span><span>The buyer of the final offer</span></div>' +
+    (fee && fee.status === 'Paid'
+      ? '<div class="notice success">Recorded as paid. Nothing else is needed.</div>'
+      : '<button class="btn" id="paid" style="margin-top:16px">I have paid the fee</button>');
+  const btn = document.getElementById('paid');
+  if (btn) btn.addEventListener('click', async () => {
+    if (fee) await DB.update('transactions', { id: fee.id }, { status: 'Paid' });
+    toast('Recorded. The buyer sees it in their history.', 'ok');
+    setTimeout(() => location.reload(), 500);
+  });
+})();
+</script></body></html>
