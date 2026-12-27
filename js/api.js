@@ -249,7 +249,15 @@ function shell(profile, active, options) {
     '<a href="/notifications.html" class="' + (active === 'notifications' ? 'active' : '') + '">Notifications <span class="count" id="nav-notif" hidden>0</span></a>' +
     '<a href="/history.html" class="' + (active === 'history' ? 'active' : '') + '">Transaction history</a>';
   return '' +
-    '<aside class="sidebar">' +
+    '<header class="mobile-bar">' +
+      '<button class="menu-btn" id="menu-btn" type="button" aria-label="Open the menu" aria-expanded="false" aria-controls="app-nav">' +
+        '<span></span><span></span><span></span></button>' +
+      '<span class="mobile-brand">E-Loop</span>' +
+      '<a class="mobile-alerts" href="/notifications.html" aria-label="Notifications">' +
+        '<span class="count" id="mobile-notif" hidden>0</span></a>' +
+    '</header>' +
+    '<div class="nav-backdrop" id="nav-backdrop" hidden></div>' +
+    '<aside class="sidebar" id="app-nav">' +
       '<a class="brand" href="' + (HOME[profile.role] || '/') + '"><span class="brand-mark">E</span>' +
         '<span><span class="brand-name">E-Loop</span><span class="brand-sub">Sell · Recycle</span></span></a>' +
       '<nav class="nav">' + items + common + '</nav>' +
@@ -266,11 +274,32 @@ async function mountShell(profile, active) {
   if (host) host.outerHTML = shell(profile, active);
   const out = document.getElementById('signout');
   if (out) out.addEventListener('click', () => Auth.signOut());
+
+  // Phone navigation: the three-line button opens the same navigation the
+  // desktop sidebar shows. It closes on any link, on the backdrop and on Escape.
+  const nav = document.getElementById('app-nav');
+  const btn = document.getElementById('menu-btn');
+  const backdrop = document.getElementById('nav-backdrop');
+  function setMenu(open) {
+    if (!nav || !btn) return;
+    nav.classList.toggle('open', open);
+    document.body.classList.toggle('nav-open', open);
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.setAttribute('aria-label', open ? 'Close the menu' : 'Open the menu');
+    if (backdrop) backdrop.hidden = !open;
+  }
+  if (btn) btn.addEventListener('click', () => setMenu(!nav.classList.contains('open')));
+  if (backdrop) backdrop.addEventListener('click', () => setMenu(false));
+  if (nav) nav.addEventListener('click', e => { if (e.target.closest('a')) setMenu(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
   // unread notifications count
   try {
     const rows = await DB.select('notifications', { columns: 'id', filters: { user_id: profile.id, read_at: null }, limit: 50 });
-    const badgeEl = document.getElementById('nav-notif');
-    if (badgeEl && rows && rows.length) { badgeEl.textContent = rows.length; badgeEl.hidden = false; }
+    const count = rows ? rows.length : 0;
+    ['nav-notif', 'mobile-notif'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el && count) { el.textContent = count; el.hidden = false; }
+    });
   } catch (e) { /* the count is decoration; never block the page on it */ }
 }
 
