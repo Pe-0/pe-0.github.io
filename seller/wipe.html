@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Request data wiping · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head"><h1>Request secure data wiping</h1>
+    <div class="sub" id="sub">The partner confirms in the system when the data is erased.</div></div>
+  <div class="grid side">
+    <div class="card">
+      <form id="form" novalidate>
+        <div class="field"><label>Device</label><input id="device" type="text" readonly></div>
+        <div class="field"><label>Partner</label><input id="partner" type="text" readonly></div>
+        <div class="field"><label>Price</label><input id="price" type="text" readonly></div>
+        <div class="field" id="f-date"><label for="date">Preferred date</label><input id="date" type="date" required>
+          <div class="error" hidden>Pick the day you want the wipe done.</div></div>
+        <div class="field"><label for="note">Note for the partner</label>
+          <textarea id="note" placeholder="Anything the partner should know about the device."></textarea></div>
+        <div class="notice">The wipe must happen before the device is handed over. The request can be cancelled before the partner starts.</div>
+        <div class="notice">A device cannot have two open wiping requests.</div>
+        <div class="field" id="f-confirm"><label style="font-weight:500;display:flex;gap:8px;align-items:flex-start">
+          <input type="checkbox" id="confirm" style="width:auto;margin-top:3px">
+          <span>I confirm the device is ready to be wiped and that I understand the data cannot be recovered afterwards.</span></label>
+          <div class="error" hidden>Confirm before sending the request.</div></div>
+        <div class="form-foot">
+          <a class="btn secondary" id="back" href="/seller/requests.html">Back</a>
+          <button class="btn" type="submit" id="send">Confirm request</button>
+        </div>
+      </form>
+    </div>
+    <div class="stack"><div class="card"><h2 style="font-size:16px;margin-bottom:8px">What the partner does</h2>
+      <p class="helper" style="margin:0">The partner erases the storage, confirms it in the system, and the request turns to Confirmed. You are notified either way.</p></div></div>
+  </div>
+</main></div>
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['seller']);
+  if (!profile) return;
+  await mountShell(profile, 'wiping');
+  const q = new URLSearchParams(location.search);
+  const id = q.get('id'), partnerId = q.get('partner');
+  if (!id || !partnerId) { window.location.href = '/seller/requests.html'; return; }
+
+  const req = await DB.selectOne('device_requests', { columns: 'id,device_type,brand,model,condition', filters: { id } });
+  const partner = await DB.selectOne('partner_overview', { columns: 'id,full_name,business_name', filters: { id: partnerId } });
+  const price = await DB.selectOne('partner_prices', { columns: 'price_egp', filters: { partner_id: partnerId, condition: req.condition } });
+  document.getElementById('device').value = [req.brand, req.model].filter(Boolean).join(' ') + ' · ' + req.condition;
+  document.getElementById('partner').value = partner ? (partner.business_name || partner.full_name) : '';
+  document.getElementById('price').value = price ? money(price.price_egp) : 'Set by the partner';
+  document.getElementById('back').href = '/seller/partners.html?id=' + id;
+
+  document.getElementById('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const date = document.getElementById('date').value;
+    const confirmed = document.getElementById('confirm').checked;
+    document.getElementById('f-date').classList.toggle('invalid', !date);
+    document.getElementById('f-date').querySelector('.error').hidden = !!date;
+    document.getElementById('f-confirm').classList.toggle('invalid', !confirmed);
+    document.getElementById('f-confirm').querySelector('.error').hidden = confirmed;
+    if (!date || !confirmed) return;
+
+    const open = await DB.select('wiping_requests', { columns: 'id', filters: { request_id: id } });
+    const stillOpen = open.filter(w => true);
+    if (stillOpen.length) { toast('This device already has a wiping request.', 'error'); return; }
+
+    await DB.insert('wiping_requests', {
+      request_id: id, partner_id: partnerId, price_egp: price ? price.price_egp : null,
+      preferred_date: date, note: document.getElementById('note').value.trim(), status: 'Pending',
+    });
+    await DB.insert('notifications', {
+      user_id: partnerId, kind: 'wipe_request', title: 'New data-wiping request',
+      body: 'A seller asked you to wipe a ' + req.device_type.toLowerCase() + '.', link: '/partner/requests.html',
+    });
+    await DB.update('device_requests', { id }, { status: 'Active' });
+    toast('Request sent to the partner.', 'ok');
+    window.location.href = '/seller/request.html?id=' + id;
+  });
+})();
+</script></body></html>
