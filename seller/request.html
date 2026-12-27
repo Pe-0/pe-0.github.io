@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Request details · E-Loop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/eloop.css"></head>
+<body><div class="shell"><div id="shell"></div>
+<main class="main">
+  <div class="page-head">
+    <h1 id="device-name">Request details</h1>
+    <div class="sub" id="device-sub"></div>
+    <div class="actions">
+      <a class="btn secondary" href="/seller/requests.html">All devices</a>
+      <a class="btn secondary" id="wipe-link" href="#">Data wiping</a>
+      <button class="btn secondary" id="cancel-open" type="button">Cancel request</button>
+    </div>
+  </div>
+  <div id="banner"></div>
+  <div class="grid side" style="margin-top:16px">
+    <div class="stack">
+      <div class="card"><div class="card-head"><h2>Offers received</h2><span class="helper" id="offer-count"></span></div>
+        <div id="offers"><div class="empty">Loading offers…</div></div></div>
+
+      <div class="card hidden" id="final-card"><div class="card-head"><h2>Final offer</h2><span id="final-status"></span></div>
+        <div id="final-body"></div></div>
+
+      <div class="card"><div class="card-head"><h2>Device</h2><span id="status-badge"></span></div>
+        <div id="photos" class="gallery-thumbs" style="margin-bottom:16px"></div>
+        <div id="specs"></div>
+        <p class="helper" id="problems" style="margin-top:12px"></p></div>
+    </div>
+
+    <div class="stack">
+      <div class="card"><h2 style="font-size:16px;margin-bottom:8px">Selling process</h2><div id="timeline"></div></div>
+      <div class="card"><h2 style="font-size:16px;margin-bottom:8px">Data wiping</h2><div id="wipe"></div></div>
+      <div class="card"><h2 style="font-size:16px;margin-bottom:8px">Inspections</h2><div id="inspection"></div></div>
+    </div>
+  </div>
+</main></div>
+
+<dialog class="modal" id="cancel-dialog">
+  <form method="dialog"><div class="modal-head"><h2>Cancel this request?</h2></div>
+    <div class="modal-body"><p>The device leaves the marketplace, its open offers are closed, and buyers are told. This cannot be undone.</p></div>
+    <div class="modal-foot"><button class="btn secondary" value="no">Keep it</button>
+      <button class="btn danger" value="yes" id="cancel-confirm">Cancel the request</button></div></form>
+</dialog>
+
+<dialog class="modal" id="decision-dialog">
+  <form method="dialog"><div class="modal-head"><h2 id="decision-title">Confirm the decision</h2></div>
+    <div class="modal-body"><p id="decision-text"></p>
+      <div class="notice danger" id="decision-warning" hidden></div></div>
+    <div class="modal-foot"><button class="btn secondary" value="no">Back</button>
+      <button class="btn" value="yes" id="decision-confirm">Confirm</button></div></form>
+</dialog>
+
+<script src="/js/config.js"></script><script src="/js/api.js"></script>
+<script>
+(async function () {
+  const profile = await requireUser(['seller']);
+  if (!profile) return;
+  await mountShell(profile, 'requests');
+  const id = new URLSearchParams(location.search).get('id');
+  if (!id) { window.location.href = '/seller/requests.html'; return; }
+
+  let req, offers = [], photos = [], wipes = [], finalOffer = null;
+
+  async function load() {
+    req = await DB.selectOne('device_requests', { columns: '*', filters: { id } });
+    if (!req || req.seller_id !== profile.id) { window.location.href = '/seller/requests.html'; return; }
+    [offers, photos, wipes] = await Promise.all([
+      DB.select('offers', { columns: '*', filters: { request_id: id }, order: 'created_at.desc' }),
+      DB.select('device_photos', { columns: 'id,storage_path,label,position', filters: { request_id: id }, order: 'position.asc' }),
+      DB.select('wiping_requests', { columns: '*', filters: { request_id: id }, order: 'created_at.desc' }),
+    ]);
+    finalOffer = offers.find(o => o.kind === 'final') || null;
+    render();
+  }
+
+  function render() {
+    const name = [req.brand, req.model].filter(Boolean).join(' ') || req.device_type;
+    document.getElementById('device-name').textContent = name;
+    document.getElementById('device-sub').textContent = [req.device_type, req.condition, req.city].filter(Boolean).join(' · ');
+    document.getElementById('status-badge').innerHTML = badge(req.status);
+    document.getElementById('wipe-link').href = '/seller/partners.html?id=' + id;
+
+    document.getElementById('specs').innerHTML =
+      [['Type', req.device_type], ['Brand', req.brand], ['Model', req.model], ['Processor and memory', req.specs],
+       ['Age', req.age], ['Condition', req.condition], ['City', req.city]]
+        .filter(([, v]) => v).map(([k, v]) => '<div class="spread" style="padding:6px 0;border-bottom:1px solid var(--rule)"><span class="helper">' + k + '</span><span>' + escapeHtml(v) + '</span></div>').join('');
+    document.getElementById('problems').textContent = req.problems ? 'What the seller says: ' + req.problems : '';
+
+    document.getElementById('photos').innerHTML = photos.length
+      ? photos.map(p => '<button type="button"><img src="' + escapeHtml(p.storage_path) + '" alt="' + escapeHtml(p.label || '') + '"></button>').join('')
+      : '<p class="helper">No photos added.</p>';
+
+    const initial = offers.filter(o => o.kind === 'initial');
+    document.getElementById('offer-count').textContent = initial.length ? initial.length + ' received' : '';
+    document.getElementById('offers').innerHTML = initial.length ? '<table class="data"><thead><tr>' +
+      '<th>Buyer</th><th>Status</th><th class="num">Offer</th><th>When</th><th></th></tr></thead><tbody>' +
+      initial.map(o => '<tr><td data-label="Buyer">' + escapeHtml(o.message || 'Buyer') + '</td>' +
+        '<td data-label="Status">' + badge(o.status) + '</td>' +
+        '<td class="num" data-label="Offer">' + money(o.amount_egp) + '</td>' +
+        '<td data-label="When" class="helper">' + timeAgo(o.created_at) + '</td>' +
+        '<td class="right">' + offerActions(o) + '</td></tr>').join('') + '</tbody></table>'
+      : '<div class="empty"><strong>No offers yet</strong><p>Buyers see the device now. Offers appear here as they arrive, and you are notified.</p></div>';
+
+    document.getElementById('timeline').innerHTML = steps().map(([label, done]) =>
+      '<div class="row" style="padding:4px 0"><span class="badge ' + (done ? 'success' : '') + '">' + (done ? '✓' : '·') + '</span><span' + (done ? '' : ' class="helper"') + '>' + label + '</span></div>').join('');
+
+    const wipe = wipes[0];
+    document.getElementById('wipe').innerHTML = wipe
+      ? '<div class="spread"><span class="badge ' + (/Confirmed/.test(wipe.status) ? 'success' : 'pending') + '">' + escapeHtml(wipe.status) + '</span>' +
+        '<span class="helper">' + (wipe.preferred_date ? when(wipe.preferred_date) : '') + '</span></div>' +
+        '<p class="helper" style="margin:12px 0 0">' + (wipe.price_egp ? money(wipe.price_egp) : '') + '</p>' +
+        '<a class="btn secondary small" style="margin-top:12px" href="/chat.html?kind=seller_partner&request=' + id + '">Chat with the partner</a>'
+      : '<p class="helper" style="margin:0 0 12px">No wiping request yet. It is optional, but the data should be erased before the handover.</p>' +
+        '<a class="btn secondary small" href="/seller/partners.html?id=' + id + '">Choose a partner</a>';
+
+    document.getElementById('inspection').innerHTML = req.inspection_at
+      ? '<p style="margin:0">' + when(req.inspection_at) + '</p><p class="helper" style="margin:4px 0 0">Agreed fee ' + money(req.inspection_fee_egp) + (req.inspection_rep ? ' · representative ' + escapeHtml(req.inspection_rep) : '') + '</p>'
+      : '<p class="helper" style="margin:0">No inspection arranged yet. It is agreed in the chat after you select an offer.</p>';
+
+    const finalCard = document.getElementById('final-card');
+    if (finalOffer) {
+      finalCard.classList.remove('hidden');
+      document.getElementById('final-status').innerHTML = badge(finalOffer.status);
+      document.getElementById('final-body').innerHTML =
+        '<div class="spread" style="margin-bottom:8px"><span class="helper">Price</span><strong>' + money(finalOffer.amount_egp) + '</strong></div>' +
+        '<p>' + escapeHtml(finalOffer.explanation || '') + '</p>' +
+        (req.inspection_fee_egp ? '<div class="notice">Agreed inspection fee: ' + money(req.inspection_fee_egp) + '. If you reject the final offer after the inspection, you pay this fee to the buyer.</div>' : '') +
+        (finalOffer.status === 'Pending' ? '<div class="row" style="margin-top:16px">' +
+          '<button class="btn" data-decision="accept">Accept the offer</button>' +
+          '<button class="btn danger" data-decision="reject">Reject the offer</button></div>' : '') +
+        (finalOffer.status === 'Rejected' ? '<p class="helper">The inspection fee is now due from you. <a href="/seller/fee.html?id=' + id + '">Record the payment</a></p>' : '');
+    } else { finalCard.classList.add('hidden'); }
+
+    const banner = document.getElementById('banner');
+    if (req.status === 'Sold') banner.innerHTML = '<div class="notice success">Sold. The device is marked as sold and the other offers are closed.</div>';
+    else if (req.status === 'Cancelled') banner.innerHTML = '<div class="notice danger">This request was cancelled.</div>';
+    else if (req.status === 'Draft') banner.innerHTML = '<div class="notice">This device is still a draft. Buyers cannot see it until you publish it.</div>';
+    else banner.innerHTML = '';
+  }
+
+  function offerActions(o) {
+    if (req.status === 'Cancelled' || req.status === 'Sold') return '<span class="helper">Closed</span>';
+    if (o.status === 'Pending') return '<button class="btn small" data-select="' + o.id + '">Select</button> ' +
+      '<button class="btn secondary small" data-reject="' + o.id + '">Reject</button>';
+    if (o.status === 'Selected') return '<a class="btn secondary small" href="/chat.html?kind=buyer_seller&request=' + id + '&offer=' + o.id + '">Chat</a>';
+    return '<span class="helper">' + escapeHtml(o.status) + '</span>';
+  }
+
+  function steps() {
+    return [
+      ['Device listed', req.status !== 'Draft'],
+      ['Offer selected', ['Offer selected', 'Inspection', 'Final offer pending', 'Sold'].includes(req.status)],
+      ['Inspection arranged', !!req.inspection_at],
+      ['Final offer received', !!finalOffer],
+      ['Sold', req.status === 'Sold'],
+    ];
+  }
+
+  document.getElementById('offers').addEventListener('click', async e => {
+    const sel = e.target.closest('[data-select]');
+    const rej = e.target.closest('[data-reject]');
+    try {
+      if (sel) {
+        await DB.update('offers', { id: sel.dataset.select }, { status: 'Selected' });
+        const others = offers.filter(o => o.kind === 'initial' && o.id !== sel.dataset.select);
+        for (const o of others) if (o.status === 'Pending') await DB.update('offers', { id: o.id }, { status: 'Not selected' });
+        await DB.update('device_requests', { id }, { status: 'Offer selected', selected_offer_id: sel.dataset.select });
+        const chosen = offers.find(o => o.id === sel.dataset.select);
+        await DB.insert('notifications', { user_id: chosen.buyer_id, kind: 'offer_selected', title: 'Your offer was selected',
+          body: 'The seller selected your offer. Chat with them to arrange the inspection.', link: '/buyer/offers.html' });
+        toast('Offer selected. Chat with the buyer to arrange the inspection.', 'ok');
+        await load();
+      }
+      if (rej) {
+        await DB.update('offers', { id: rej.dataset.reject }, { status: 'Rejected' });
+        const o = offers.find(x => x.id === rej.dataset.reject);
+        await DB.insert('notifications', { user_id: o.buyer_id, kind: 'offer_rejected', title: 'Your offer was rejected',
+          body: 'The seller rejected your offer on ' + [req.brand, req.model].filter(Boolean).join(' ') + '.', link: '/buyer/offers.html' });
+        toast('Offer rejected. The buyer was notified.', 'ok');
+        await load();
+      }
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  // ---- cancel dialog ----
+  const cancelDialog = document.getElementById('cancel-dialog');
+  document.getElementById('cancel-open').addEventListener('click', () => cancelDialog.showModal());
+  document.getElementById('cancel-confirm').addEventListener('click', async () => {
+    await DB.update('device_requests', { id }, { status: 'Cancelled' });
+    for (const o of offers.filter(x => x.status === 'Pending' || x.status === 'Selected')) {
+      await DB.update('offers', { id: o.id }, { status: 'Rejected' });
+      await DB.insert('notifications', { user_id: o.buyer_id, kind: 'request_cancelled', title: 'The request was cancelled',
+        body: 'The seller cancelled the request, so your offer is closed.', link: '/buyer/offers.html' });
+    }
+    toast('The request was cancelled.', 'ok');
+    await load();
+  });
+
+  // ---- accept / reject the final offer ----
+  const decisionDialog = document.getElementById('decision-dialog');
+  let pendingDecision = null;
+  document.getElementById('final-body').addEventListener('click', e => {
+    const btn = e.target.closest('[data-decision]');
+    if (!btn) return;
+    pendingDecision = btn.dataset.decision;
+    const accept = pendingDecision === 'accept';
+    document.getElementById('decision-title').textContent = accept ? 'Accept the final offer?' : 'Reject the final offer?';
+    document.getElementById('decision-text').textContent = accept
+      ? 'The device is marked as sold and every other offer is closed. This decision cannot be changed.'
+      : 'The buyer is told, and the agreed inspection fee becomes due from you. This decision cannot be changed.';
+    const warn = document.getElementById('decision-warning');
+    warn.hidden = accept;
+    warn.textContent = 'The agreed inspection fee of ' + money(req.inspection_fee_egp) + ' must be paid to the buyer.';
+    decisionDialog.showModal();
+  });
+  document.getElementById('decision-confirm').addEventListener('click', async () => {
+    if (!pendingDecision || !finalOffer) return;
+    try {
+      if (pendingDecision === 'accept') {
+        await DB.update('offers', { id: finalOffer.id }, { status: 'Accepted' });
+        await DB.update('device_requests', { id }, { status: 'Sold' });
+        for (const o of offers.filter(x => x.id !== finalOffer.id && x.status !== 'Rejected')) {
+          await DB.update('offers', { id: o.id }, { status: 'Rejected' });
+        }
+        await DB.insert('transactions', { request_id: id, offer_id: finalOffer.id, seller_id: profile.id,
+          buyer_id: finalOffer.buyer_id, kind: 'sale', amount_egp: finalOffer.amount_egp, status: 'Recorded' });
+        await DB.insert('notifications', { user_id: finalOffer.buyer_id, kind: 'final_accepted', title: 'Your final offer was accepted',
+          body: 'The seller accepted ' + money(finalOffer.amount_egp) + '. Arrange the handover with them.', link: '/buyer/offers.html' });
+        toast('Sold. The other offers are closed.', 'ok');
+      } else {
+        await DB.update('offers', { id: finalOffer.id }, { status: 'Rejected' });
+        await DB.update('device_requests', { id }, { status: 'Offer selected' });
+        await DB.insert('transactions', { request_id: id, offer_id: finalOffer.id, seller_id: profile.id,
+          buyer_id: finalOffer.buyer_id, kind: 'inspection_fee', amount_egp: req.inspection_fee_egp || 0, status: 'Recorded' });
+        await DB.insert('notifications', { user_id: finalOffer.buyer_id, kind: 'final_rejected', title: 'Your final offer was rejected',
+          body: 'The seller rejected the final offer. The inspection fee is due from the seller.', link: '/buyer/offers.html' });
+        toast('Rejected. The inspection fee is now due from you.', 'ok');
+      }
+      await load();
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  await load();
+})();
+</script></body></html>
